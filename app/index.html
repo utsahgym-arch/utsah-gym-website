@@ -1,0 +1,79 @@
+<!DOCTYPE html>
+<html lang="mr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Utsah Gym — Live App</title>
+<meta name="description" content="Utsah Gym — gym management app for Indian gym owners. Members, fees, attendance, money and website.">
+<link rel="stylesheet" href="css/app.css">
+<link rel="icon" href="assets/utsah-gym-logo-final.png">
+</head>
+<body>
+<header class="topbar">
+  <img class="logo" src="assets/utsah-gym-logo-final.png" alt="Utsah Gym">
+  <div class="brand">Utsah Gym<small id="gymNameTop"></small></div>
+  <div class="lang-switch" role="group" aria-label="Language">
+    <button type="button" data-lang="mr">मराठी</button>
+    <button type="button" data-lang="hi">हिंदी</button>
+    <button type="button" data-lang="en">English</button>
+  </div>
+</header>
+
+<div id="banners"></div>
+<main id="screen" aria-live="polite"></main>
+
+<nav class="bottomnav" id="bottomNav" aria-label="Main navigation">
+  <button type="button" data-screen="home">🏠 <span data-i18n="navHome"></span></button>
+  <button type="button" data-screen="members">👥 <span data-i18n="navMembers"></span></button>
+  <button type="button" data-screen="fees">💰 <span data-i18n="navFees"></span></button>
+  <button type="button" data-screen="attendance">✅ <span data-i18n="navAttendance"></span></button>
+  <button type="button" data-screen="money">📊 <span data-i18n="navMoney"></span></button>
+  <button type="button" data-screen="website">🌐 <span data-i18n="navWebsite"></span></button>
+  <button type="button" data-screen="settings">⚙️ <span data-i18n="navSettings"></span></button>
+  <button type="button" data-screen="crm">📇 <span data-i18n="navCrm"></span></button>
+  <button type="button" data-screen="gst">🧾 <span data-i18n="navGst"></span></button>
+  <button type="button" data-screen="admin" id="navAdmin">🛡️ <span data-i18n="navAdmin"></span></button>
+</nav>
+
+<div id="toast" role="status"></div>
+
+<!--
+  FIREBASE — ES modules + importmap, exactly as Worker A documents in
+  app/js/firebase.js (Firebase JS SDK v10 modular CDN builds, no compat
+  build, no bundler). config.js / firebase.js / store.js are ES modules and
+  must NOT be loaded as classic scripts.
+  The module bridge below imports { Auth, Store } from firebase.js and
+  exposes them as window.Auth / window.Store for the classic-script UI
+  modules (this worker's files + Worker C's crm/gst/admin), then dispatches
+  'utsah-store-ready' so app.js re-renders against the real API.
+  Until the bridge runs, the app boots to the login/demo screens and every
+  Store/Auth call is guarded (App.store/storeAsync fall back safely).
+-->
+<script type="importmap">
+{"imports":{
+  "firebase/app": "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js",
+  "firebase/auth": "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js",
+  "firebase/firestore": "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js"
+}}
+</script>
+<script type="module">
+import { Auth, Store } from './js/firebase.js';
+window.Auth = Auth;
+window.Store = Store;
+document.dispatchEvent(new CustomEvent('utsah-store-ready', { detail: { ok: true } }));
+</script>
+<script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+<script src="js/i18n.js"></script>
+<script src="js/app.js"></script>
+<script src="js/qr.js"></script>
+<script src="js/pdf.js"></script>
+<script src="js/demo.js"></script>
+<script src="js/members.js"></script>
+<script src="js/website.js"></script>
+<script src="js/crm.js"></script>
+<script src="js/gst.js"></script>
+<script src="js/admin.js"></script>
+</body>
+</html>
