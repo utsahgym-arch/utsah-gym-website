@@ -349,6 +349,29 @@ export function createStore(f, getActor) {
     return getGym(gymId);
   }
 
+  /**
+   * Delete a gym document (Super Admin panel, "Delete gym", 3 Dec 2026).
+   * Deletes ONLY the gym doc at gyms/{gymId}. The Firebase client SDK
+   * cannot delete the owner's Auth account, so the account stays — but
+   * with no gym linked, the owner's sign-in lands on the link-gym screen
+   * (getGymForOwner returns null). Firestore does NOT cascade-delete
+   * subcollections: the gym's members / fees / payments docs stay stored
+   * as orphans. They become unreachable through the app (every
+   * subcollection rule needs the parent doc — isOwner and the
+   * supportConsent check both get() it), but a true purge needs the
+   * Firebase Console's recursive delete. No activity log is written: a
+   * log entry under the deleted gym would be an invisible orphan too.
+   * Throws GYM_NOT_FOUND when the gym does not exist. Server-side,
+   * firestore.rules allows this delete for Super Admin only.
+   * Returns the deleted gym id.
+   */
+  async function deleteGym(gymId) {
+    const gym = await getGym(gymId);
+    if (!gym) throw new Error("GYM_NOT_FOUND");
+    await f.deleteDoc(f.doc("gyms", gymId));
+    return gymId;
+  }
+
   // ==========================================================================
   // Members
   // ==========================================================================
@@ -1814,7 +1837,7 @@ export function createStore(f, getActor) {
   // ==========================================================================
   return {
     // gym
-    getGym, updateGym, getGymForOwner,
+    getGym, updateGym, deleteGym, getGymForOwner,
     // members
     listMembers, getMember, addMember, updateMember, deleteMember, restoreMember,
     // plans & fees

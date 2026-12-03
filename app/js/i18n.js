@@ -332,6 +332,19 @@
     adminSharePassword: { mr: 'तात्पुरता पासवर्ड', hi: 'अस्थायी पासवर्ड', en: 'Temporary password' },
     adminShareNote: { mr: 'पहिल्यांदा साइन इन केल्यावर पासवर्ड बदला.', hi: 'पहली बार साइन इन करने के बाद पासवर्ड बदलें।', en: 'Please change the password after your first sign-in.' },
     planNameShown: { mr: 'प्लॅनचं नाव', hi: 'प्लान का नाम', en: 'Plan name' },
+    // Delete gym (Super Admin panel) — 3 Dec 2026. The confirm text says
+    // plainly what happens — and what does NOT happen (the owner's Auth
+    // account itself is not deleted; the client SDK cannot delete it).
+    adminDeleteGym: { mr: 'जिम काढा', hi: 'जिम हटाएँ', en: 'Delete gym' },
+    adminDeleteGymTitle: { mr: 'जिम काढून टाका', hi: 'जिम हटाएँ', en: 'Delete this gym' },
+    adminDeleteGymNote: { mr: 'फक्त गरज असेल तरच वापरा — ही कृती परत घेता येत नाही.', hi: 'सिर्फ ज़रूरत होने पर ही इस्तेमाल करें — यह काम वापस नहीं लिया जा सकता।', en: 'Use only when needed — this cannot be undone.' },
+    adminDeleteGymWarn1: { mr: 'ही जिम पॅनलमधून काढली जाईल.', hi: 'यह जिम पैनल से हटा दी जाएगी।', en: 'This gym will be removed from the panel.' },
+    adminDeleteGymWarn2: { mr: 'तिचे मेंबर आणि फीची माहिती ॲपमध्ये दिसणार नाही.', hi: 'उसके मेंबर और फीस की जानकारी ऐप में नहीं दिखेगी।', en: 'Its members and fees data will no longer be visible in the app.' },
+    adminDeleteGymWarn3: { mr: 'मालक साइन इन करू शकेल, पण त्याचं लॉगिन कोणतीही जिम उघडणार नाही.', hi: 'मालिक साइन इन कर सकेगा, पर उनका लॉगिन कोई जिम नहीं खोलेगा।', en: 'The owner will still be able to sign in, but the login will no longer open any gym.' },
+    adminDeleteGymWarn4: { mr: 'मालकाचं खातं काढलं जाणार नाही — फक्त जिम पॅनलमधून काढली जाईल.', hi: 'मालिक का खाता नहीं हटाया जाएगा — सिर्फ जिम पैनल से हटाई जाएगी।', en: 'The owner account itself is not deleted — only the gym is removed from the panel.' },
+    adminDeleteGymYes: { mr: 'हो, जिम काढा', hi: 'हाँ, जिम हटाएँ', en: 'Yes, delete the gym' },
+    adminDeleteGymDone: { mr: 'जिम काढली.', hi: 'जिम हटा दी गई।', en: 'Gym deleted.' },
+    adminDeleteGymFailed: { mr: 'जिम काढता आली नाही. पुन्हा प्रयत्न करा.', hi: 'जिम नहीं हटाई जा सकी। फिर से कोशिश करें।', en: 'Could not delete the gym. Please try again.' },
     // Trial-end payment flow (Super Admin panel) — 3 Dec 2026
     adminPayTitle: { mr: 'पेमेंट', hi: 'भुगतान', en: 'Payment' },
     adminPaidUntil: { mr: 'भरणा मुदत', hi: 'भुगतान अवधि', en: 'Paid until' },

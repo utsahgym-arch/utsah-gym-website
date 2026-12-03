@@ -8,6 +8,9 @@
  * gyms that actually used the trial (members added, fees collected);
  * Store.setFeature(gymId, key, on), Store.getFeatures(gymId),
  * Store.listActivity(filter), Store.requestSupportConsent(gymId).
+ * Store.deleteGym(gymId) — deletes the gym DOC only (Super Admin only,
+ * rules-enforced); the owner's Auth account stays, and subcollections
+ * stay stored as orphans (see Store.deleteGym).
  * Announcements: Store.listAnnouncements / Store.saveAnnouncement /
  * Store.deleteAnnouncement if Worker A provides them; otherwise a clearly
  * marked local fallback (see Admin._announceStore) until Store adds them.
@@ -381,6 +384,21 @@
     ].join('\n');
   }
 
+  // Delete-gym confirm text (Super Admin panel, 3 Dec 2026). d: { gymName }.
+  // Labels come from t() (current language); the gym name is literal. The
+  // text says plainly what happens — and what does NOT happen (the owner's
+  // Auth account itself is not deleted; the client SDK cannot delete it).
+  function buildDeleteGymText(d, t) {
+    var tr = typeof t === 'function' ? t : function (k) { return k; };
+    var lines = [];
+    if (d && d.gymName) lines.push(tr('adminGymName') + ': ' + d.gymName);
+    lines.push(tr('adminDeleteGymWarn1'));
+    lines.push(tr('adminDeleteGymWarn2'));
+    lines.push(tr('adminDeleteGymWarn3'));
+    lines.push(tr('adminDeleteGymWarn4'));
+    return lines.join('\n');
+  }
+
   /* ---------- Trial-end payment flow (Super Admin panel, 3 Dec 2026) --- */
   // '₹ 499' / '499' / '499.50' / '1,000' -> paise (integer) or null
   // (empty or not a number). Used for the custom-price and amount inputs.
@@ -482,7 +500,7 @@
     esc: esc, fmtINR: fmtINR, fmtDate: fmtDate, fmtDateTime: fmtDateTime,
     daysLeft: daysLeft, deriveState: deriveState, trialUsed: trialUsed,
     toMs: toMs, validateNewGym: validateNewGym, createErrorKey: createErrorKey,
-    buildShareText: buildShareText, appUrl: APP_URL,
+    buildShareText: buildShareText, buildDeleteGymText: buildDeleteGymText, appUrl: APP_URL,
     parseRupeesToPaise: parseRupeesToPaise, todayDateInput: todayDateInput,
     dateInputToMs: dateInputToMs, parsePaymentDetails: parsePaymentDetails,
     validatePaymentDetails: validatePaymentDetails,
@@ -1124,7 +1142,16 @@
         '<button type="submit" class="btn primary">' + esc(T('adminMarkPaid')) + '</button></form>' +
         reminderHtml +
         '<h4>' + esc(T('admin.features')) + '</h4><p class="muted">' + esc(T('admin.featuresNote')) + '</p>' +
-        '<div class="feature-grid">' + featHtml + '</div></div>';
+        '<div class="feature-grid">' + featHtml + '</div>' +
+        // Delete gym (Super Admin panel, 3 Dec 2026): two steps — this
+        // button only OPENS the confirm block below; nothing is deleted
+        // until "Yes, delete the gym" is tapped. The Manage screen is
+        // PIN-gated Super Admin only, and firestore.rules allows the
+        // delete for Super Admin only.
+        '<h4>' + esc(T('adminDeleteGymTitle')) + '</h4>' +
+        '<p class="muted">' + esc(T('adminDeleteGymNote')) + '</p>' +
+        '<button class="btn danger" id="admin-delete-gym" type="button">' + esc(T('adminDeleteGym')) + '</button>' +
+        '<div id="admin-delete-confirm" style="display:none"></div></div>';
 
       host.querySelector('#admin-plan-form').addEventListener('submit', async function (ev) {
         ev.preventDefault();
@@ -1251,6 +1278,32 @@
         var ta = document.getElementById('admin-pay-msg');
         copyText(ta ? ta.value : '', 'admin-pay-msg');
       });
+      // --- Delete gym (two-step confirm; see the section above) ---
+      var delBtn = host.querySelector('#admin-delete-gym');
+      var delConfirm = host.querySelector('#admin-delete-confirm');
+      if (delBtn && delConfirm) {
+        delBtn.addEventListener('click', function () {
+          delConfirm.innerHTML =
+            '<p>' + esc(buildDeleteGymText({ gymName: g.name || g.gymName || '' }, T)).replace(/\n/g, '<br>') + '</p>' +
+            '<div class="toolbar"><button class="btn danger" id="admin-delete-confirm-yes" type="button">' + esc(T('adminDeleteGymYes')) + '</button> ' +
+            '<button class="btn" id="admin-delete-confirm-no" type="button">' + esc(T('cancel')) + '</button></div>';
+          delConfirm.style.display = '';
+          var yesBtn = delConfirm.querySelector('#admin-delete-confirm-yes');
+          var noBtn = delConfirm.querySelector('#admin-delete-confirm-no');
+          if (noBtn) noBtn.addEventListener('click', function () { delConfirm.style.display = 'none'; delConfirm.innerHTML = ''; });
+          if (yesBtn) yesBtn.addEventListener('click', async function () {
+            yesBtn.disabled = true;
+            try {
+              await callStore('deleteGym', gymId);
+              toast(T('adminDeleteGymDone'));
+              render(true); // force fresh data — the gym is gone from the list
+            } catch (err) {
+              toast(T('adminDeleteGymFailed'));
+              yesBtn.disabled = false;
+            }
+          });
+        });
+      }
       refreshReminder();
       host.scrollIntoView({ behavior: 'smooth', block: 'start' });
     }
