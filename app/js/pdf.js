@@ -71,25 +71,36 @@
 
   /* receipt(payment, gym)
    * payment (real shape, DATA_MODEL.md): { receiptNo 'UG-0001…',
-   *   createdAt (ms), memberName, memberNo, planName, amountPaise,
+   *   createdAt (ms), memberName, memberNo, planName, amountPaise
+   *   (= plan price + joining fee on a first payment, else plan price),
+   *   joiningFeePaise (0 except on the member's first payment),
    *   discountPaise, paidPaise, duePaise, mode, status, cancelReason } */
   function receipt(payment, gym) {
     var C = jsPDFClass();
     if (!C) return null;
     var p = payment || {};
-    var doc = new C({ unit: 'mm', format: 'a4' });
-    var y = header(doc, gym || {}, 'Fee Receipt');
-    y = rows(doc, [
+    // The receipt total (amountPaise) is the plan price + the first-payment
+    // joining fee. Break the plan price out so the joining fee shows as
+    // its own line; receipts without a joining fee render exactly as before.
+    var joining = num(p.joiningFeePaise || 0);
+    var receiptRows = [
       ['Receipt No.', String(p.receiptNo || p.no || '')],
       ['Date', ddmmyyyy(p.createdAt || p.date || new Date())],
       ['Member', String(p.memberName || '') + (p.memberNo ? ' (' + p.memberNo + ')' : '')],
       ['Plan', String(p.planName || p.plan || '')],
       ['Mode', String(p.mode || '')],
-      ['Plan amount', inr(p.amountPaise)],
-      ['Discount' + (p.discountReason ? ' (' + String(p.discountReason).slice(0, 30) + ')' : ''), inr(p.discountPaise || 0)],
+      ['Plan amount', inr(num(p.amountPaise) - joining)],
+    ];
+    if (joining > 0) receiptRows.push(['Joining fee', inr(joining)]);
+    receiptRows.push(['Discount' + (p.discountReason ? ' (' + String(p.discountReason).slice(0, 30) + ')' : ''), inr(p.discountPaise || 0)]);
+    if (joining > 0) receiptRows.push(['Total', inr(num(p.amountPaise) - num(p.discountPaise || 0))]);
+    receiptRows.push(
       ['Paid', inr(p.paidPaise != null ? p.paidPaise : p.amountPaise)],
       ['Balance', inr(p.duePaise != null ? p.duePaise : (p.balancePaise || 0))]
-    ], y);
+    );
+    var doc = new C({ unit: 'mm', format: 'a4' });
+    var y = header(doc, gym || {}, 'Fee Receipt');
+    y = rows(doc, receiptRows, y);
     if (p.status === 'cancelled' || p.cancelled) {
       doc.setFont('helvetica', 'bold');
       doc.setFontSize(13);

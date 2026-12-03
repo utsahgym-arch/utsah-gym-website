@@ -441,6 +441,14 @@ export function createStore(f, getActor) {
    * Collect a fee. Amounts in paise.
    * { memberId, planId, amountPaise, discountPaise, paidPaise, mode,
    *   startDate, settlesPaymentId? }
+   * amountPaise is the PLAN price. The joining fee is NOT in the input:
+   * the Store adds the plan's joiningFeePaise on the member's FIRST
+   * payment only (no prior non-cancelled payment) and stores the receipt
+   * total as amountPaise = plan price + joining fee, with the fee itself
+   * in joiningFeePaise. Renewals and later payments never pay it again,
+   * even if the plan changed. The GST screen builds a tax invoice from
+   * the receipt's amountPaise, so the joining fee flows into the taxable
+   * value automatically (no GST change).
    * Returns { payment, receiptNo }. Receipt numbers UG-0001... are
    * sequential per gym via a transaction on the counters doc.
    * Throws GYM_READ_ONLY_TRIAL_ENDED when the trial has auto-closed.
@@ -452,9 +460,22 @@ export function createStore(f, getActor) {
     const plan = input.planId
       ? snapData(await f.getDoc(f.doc("gyms", gymId, "plans", input.planId)))
       : null;
-    const amountPaise = Number(input.amountPaise) || 0;
+    const planPricePaise = Number(input.amountPaise) || 0;
     const discountPaise = Number(input.discountPaise) || 0;
     const paidPaise = Number(input.paidPaise) || 0;
+    // Joining fee — first payment only (Rajendra, 3 Dec 2026). The Store
+    // is the authority: the form shows the same rule for display, but the
+    // record is decided here. A due-settling payment (settlesPaymentId)
+    // has no plan, so it never carries a joining fee either.
+    const priorPayments = input.settlesPaymentId
+      ? []
+      : await listPayments(gymId, { memberId: input.memberId });
+    const hasPriorPayment = priorPayments.some((p) => p.status !== "cancelled");
+    const joiningFeePaise =
+      !input.settlesPaymentId && plan && !hasPriorPayment
+        ? Number(plan.joiningFeePaise || 0)
+        : 0;
+    const amountPaise = planPricePaise + joiningFeePaise;
     if (amountPaise <= 0) throw new Error("FEE_AMOUNT_MUST_BE_POSITIVE");
     if (paidPaise < 0 || discountPaise < 0) throw new Error("FEE_NEGATIVE_VALUE");
     if (discountPaise + paidPaise > amountPaise) {
@@ -484,6 +505,7 @@ export function createStore(f, getActor) {
         planId: input.planId || null,
         planName: plan ? plan.name : "",
         amountPaise,
+        joiningFeePaise,
         discountPaise,
         discountReason: input.discountReason || "",
         paidPaise,
@@ -1448,7 +1470,7 @@ export function createStore(f, getActor) {
   // ==========================================================================
   const CSV_DEFS = {
     members: { headers: ["memberNo", "name", "mobile", "planName", "planEnd", "duePaise"], row: (m, ctx) => [m.memberNo || "", m.name || "", m.mobile || "", m.planName || "", m.planEnd ? formatDateIN(m.planEnd) : "", String(ctx.dues[m.id] || 0)] },
-    payments: { headers: ["receiptNo", "memberName", "planName", "amountPaise", "discountPaise", "paidPaise", "duePaise", "mode", "date", "status"], row: (p) => [p.receiptNo || "", p.memberName || "", p.planName || "", String(p.amountPaise || 0), String(p.discountPaise || 0), String(p.paidPaise || 0), String(p.duePaise || 0), p.mode || "", p.createdAt ? formatDateIN(p.createdAt) : "", p.status || ""] },
+    payments: { headers: ["receiptNo", "memberName", "planName", "amountPaise", "joiningFeePaise", "discountPaise", "paidPaise", "duePaise", "mode", "date", "status"], row: (p) => [p.receiptNo || "", p.memberName || "", p.planName || "", String(p.amountPaise || 0), String(p.joiningFeePaise || 0), String(p.discountPaise || 0), String(p.paidPaise || 0), String(p.duePaise || 0), p.mode || "", p.createdAt ? formatDateIN(p.createdAt) : "", p.status || ""] },
     attendance: { headers: ["memberName", "checkIn", "checkOut", "source", "autoClosed"], row: (a) => [a.memberName || "", a.checkInAt ? formatDateIN(a.checkInAt) : "", a.checkOutAt ? formatDateIN(a.checkOutAt) : "", a.source || "", a.autoClosed ? "yes" : "no"] },
     enquiries: { headers: ["name", "mobile", "goal", "source", "temperature", "status", "followUpDate"], row: (e) => [e.name || "", e.mobile || "", e.goal || "", e.source || "", e.temperature || "", e.status || "", e.followUpAt ? formatDateIN(e.followUpAt) : ""] },
   };

@@ -303,6 +303,8 @@
     planStartsOnPayment: { mr: 'प्लॅनची मुदत फी भरल्यावर सुरू होते.', hi: 'प्लान की अवधि फीस भरने पर शुरू होती है।', en: 'The plan validity starts when the fee is collected.' },
     autoClosedToday: { mr: 'बंद होण्याच्या वेळी उघड्या असलेल्या भेटी आपोआप बंद झाल्या.', hi: 'बंद होने के समय खुली मुलाकातें अपने आप बंद हो गईं।', en: 'Open visits were auto-closed at closing time.' },
     joiningFee: { mr: 'प्रवेश फी', hi: 'प्रवेश शुल्क', en: 'Joining fee' },
+    planAmount: { mr: 'प्लॅनची रक्कम', hi: 'प्लान की रकम', en: 'Plan amount' },
+    joiningFeeFirstOnly: { mr: 'फक्त पहिल्या पेमेंटमध्ये', hi: 'केवल पहले भुगतान में', en: 'first payment only' },
     planNameShown: { mr: 'प्लॅनचं नाव', hi: 'प्लान का नाम', en: 'Plan name' }
   };
 

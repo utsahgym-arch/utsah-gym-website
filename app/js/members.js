@@ -8,7 +8,9 @@
  * expired/frozen/inactive), duePaise attached by listMembers };
  * plan { id, name, durationDays, pricePaise, joiningFeePaise, includesPT,
  * description, active }; payment { receiptNo 'UG-0001…', memberId,
- * memberName, planId, planName, amountPaise, discountPaise, paidPaise,
+ * memberName, planId, planName, amountPaise (= plan price + joining fee
+ * on a first payment, else plan price), joiningFeePaise (0 except on the
+ * member's first payment — Rajendra, 3 Dec 2026), discountPaise, paidPaise,
  * duePaise, mode, startDate, endDate, status 'active'|'cancelled',
  * createdAt (ms) }; attendance { memberId, memberName, checkInAt,
  * checkOutAt (ms, null = inside), source, expiredWarning,
@@ -130,6 +132,24 @@
   function uid() { return 'm' + Date.now().toString(36) + Math.floor(Math.random() * 1000); }
 
   /* ---------- round 2 pure helpers (tested) ---------- */
+  /* firstPaymentJoiningFee(plan, payments, memberId): the joining fee
+   * for a payment — the plan's joiningFeePaise, but ONLY on the member's
+   * first payment (Rajendra, 3 Dec 2026). A member with any prior
+   * non-cancelled payment never pays it again, even if the plan changed;
+   * a cancelled-only history counts as no payment. The collect form and
+   * the demo path use this helper for display; Store.collectFee enforces
+   * the same rule server-side and is the authority. Returns paise (0
+   * when the plan has no joining fee or this is not a first payment). */
+  function firstPaymentJoiningFee(plan, payments, memberId) {
+    if (!plan) return 0;
+    var fee = Number(plan.joiningFeePaise || 0);
+    if (fee <= 0) return 0;
+    var hasPrior = (payments || []).some(function (p) {
+      return String(p.memberId) === String(memberId) && p.status !== 'cancelled';
+    });
+    return hasPrior ? 0 : fee;
+  }
+
   // parseCsv(text): plain CSV parsing, no dependency. Handles quoted
   // fields ("" escapes a quote), \r\n and \n line endings, and trims
   // cells. Header row is detected when the first cell is "name"
@@ -726,6 +746,10 @@
     ];
     if (p.planName || p.plan) lines.push(t('plan') + ': ' + (p.planName || p.plan || ''));
     if (p.settlesPaymentId) lines.push(t('settlesReceipt') + ': ' + (p.settlesReceiptNo || p.settlesPaymentId || ''));
+    if (Number(p.joiningFeePaise || 0) > 0) {
+      lines.push(t('planAmount') + ': ' + fmtINR((Number(p.amountPaise || 0)) - (Number(p.joiningFeePaise || 0))));
+      lines.push(t('joiningFee') + ': ' + fmtINR(p.joiningFeePaise));
+    }
     lines.push(
       t('amountPaid') + ': ' + fmtINR(p.paidPaise),
       t('balance') + ': ' + fmtINR(p.duePaise || p.balancePaise || 0),
@@ -745,6 +769,8 @@
       '<tr><td>' + esc(t('name')) + '</td><td>' + esc(p.memberName || '') + '</td></tr>' +
       ((p.planName || p.plan) ? '<tr><td>' + esc(t('plan')) + '</td><td>' + esc(p.planName || p.plan || '') + '</td></tr>' : '') +
       (p.settlesPaymentId ? '<tr><td>' + esc(t('settlesReceipt')) + '</td><td>' + esc(p.settlesReceiptNo || p.settlesPaymentId || '') + '</td></tr>' : '') +
+      ((Number(p.joiningFeePaise || 0) > 0) ? '<tr><td>' + esc(t('planAmount')) + '</td><td>' + esc(fmtINR((Number(p.amountPaise || 0)) - (Number(p.joiningFeePaise || 0)))) + '</td></tr>' +
+      '<tr><td>' + esc(t('joiningFee')) + '</td><td>' + esc(fmtINR(p.joiningFeePaise)) + '</td></tr>' : '') +
       '<tr><td>' + esc(t('amountPaid')) + '</td><td>' + esc(fmtINR(p.paidPaise)) + '</td></tr>' +
       '<tr><td>' + esc(t('balance')) + '</td><td>' + esc(fmtINR(p.duePaise || p.balancePaise || 0)) + '</td></tr>' +
       '<tr><td>' + esc(t('mode')) + '</td><td>' + esc(p.mode || '') + '</td></tr>' +
@@ -840,16 +866,18 @@
       return p.active !== false || (member && String(member.planId) === String(p.id));
     }).map(function (p) {
       var fee = Number(p.joiningFeePaise || 0);
-      return '<option value="' + esc(p.id) + '" data-price="' + esc(String(p.pricePaise || 0)) + '" data-days="' + esc(String(p.durationDays || 30)) + '" ' + (member && member.planId && String(member.planId) === String(p.id) ? 'selected' : '') + '>' + esc(p.name) + ' — ' + esc(fmtINR(p.pricePaise || 0)) + (fee > 0 ? ' • ' + esc(t('joiningFee')) + ': ' + esc(fmtINR(fee)) : '') + '</option>';
+      return '<option value="' + esc(p.id) + '" data-price="' + esc(String(p.pricePaise || 0)) + '" data-days="' + esc(String(p.durationDays || 30)) + '" data-joining="' + esc(String(fee)) + '" ' + (member && member.planId && String(member.planId) === String(p.id) ? 'selected' : '') + '>' + esc(p.name) + ' — ' + esc(fmtINR(p.pricePaise || 0)) + (fee > 0 ? ' • ' + esc(t('joiningFee')) + ': ' + esc(fmtINR(fee)) : '') + '</option>';
     }).join('');
-    function planInfoText(planId) {
+    function planInfoText(planId, m) {
       var p = (plans || []).find(function (x) { return String(x.id) === String(planId); });
       if (!p) return '';
       var bits = [];
       if (p.description) bits.push(p.description);
       if (p.includesPT) bits.push(t('includesPT'));
-      var fee = Number(p.joiningFeePaise || 0);
-      if (fee > 0) bits.push(t('joiningFee') + ': ' + fmtINR(fee));
+      // Joining fee is shown only when this member would actually pay it
+      // (first payment); on a renewal it is not charged, so it is not shown.
+      var fee = firstPaymentJoiningFee(p, payments, m && (m.id || mNo(m)));
+      if (fee > 0) bits.push(t('joiningFee') + ': ' + fmtINR(fee) + ' (' + t('joiningFeeFirstOnly') + ')');
       return bits.join(' • ');
     }
     // Pending due for a member: receipts that still owe money, oldest
@@ -876,7 +904,7 @@
       '<label class="checkline"><input id="cfDue" type="checkbox"' + (payDue && dueTotal > 0 ? ' checked' : '') + '> ' + esc(t('payDue')) + '</label></div>' +
       '<div id="cfPlanBox">' +
       '<label>' + esc(t('selectPlan')) + '</label><select id="cfPlan">' + planOpts + '</select>' +
-      '<p class="small muted" id="cfPlanInfo">' + esc(planInfoText(member && member.planId)) + '</p>' +
+      '<p class="small muted" id="cfPlanInfo">' + esc(planInfoText(member && member.planId, member)) + '</p>' +
       '<label>' + esc(t('discount')) + '</label><div class="row">' +
       '<input id="cfDisc" type="number" min="0" value="0" style="flex:2">' +
       '<select id="cfDiscType" style="flex:1"><option value="flat">' + esc(t('discountFlat')) + '</option><option value="percent">' + esc(t('discountPercent')) + '</option></select></div>' +
@@ -917,6 +945,13 @@
         var cb = box.querySelector('#cfDue');
         if (cb) cb.checked = false;
       }
+      // The member changed, so the joining fee in the plan info may have
+      // changed too (first payment vs renewal).
+      var planSel = box.querySelector('#cfPlan');
+      if (planSel) {
+        var cm = members.find(function (x) { return String(x.id || mNo(x)) === box.querySelector('#cfMember').value; });
+        box.querySelector('#cfPlanInfo').textContent = planInfoText(planSel.value, cm);
+      }
       syncDueMode();
     }
     function calc() {
@@ -928,21 +963,28 @@
       var planSel = box.querySelector('#cfPlan');
       var opt = planSel.options[planSel.selectedIndex];
       var price = opt ? parseInt(opt.getAttribute('data-price'), 10) || 0 : 0;
+      // Joining fee (first payment only): the selected plan's fee, charged
+      // only when the selected member has no prior payment. It is added
+      // on top of the plan price, after the discount.
+      var selMember = members.find(function (x) { return String(x.id || mNo(x)) === box.querySelector('#cfMember').value; });
+      var selPlan = (plans || []).find(function (x) { return opt && String(x.id) === String(opt.value); });
+      var joining = firstPaymentJoiningFee(selPlan, payments, selMember && (selMember.id || mNo(selMember)));
       var disc = parseFloat(box.querySelector('#cfDisc').value || '0') || 0;
       var discPaise = box.querySelector('#cfDiscType').value === 'percent' ? Math.round(price * disc / 100) : Math.round(disc * 100);
-      var total = Math.max(0, price - discPaise);
+      var total = Math.max(0, price - discPaise) + joining;
       var paidInput = box.querySelector('#cfPaid');
       if (!box.querySelector('#cfPart').checked) paidInput.value = (total / 100).toString();
       var paid = Math.round(parseFloat(paidInput.value || '0') * 100) || 0;
-      box.querySelector('#cfTotal').textContent = t('amount') + ': ' + fmtINR(price) + ' — ' + t('discount') + ': ' + fmtINR(discPaise) + ' = ' + fmtINR(total) + ' • ' + t('balance') + ': ' + fmtINR(Math.max(0, total - paid));
-      return { price: price, discPaise: discPaise, total: total, paid: paid, days: opt ? parseInt(opt.getAttribute('data-days'), 10) || 30 : 30 };
+      box.querySelector('#cfTotal').textContent = t('amount') + ': ' + fmtINR(price) + (joining > 0 ? ' + ' + t('joiningFee') + ': ' + fmtINR(joining) : '') + ' — ' + t('discount') + ': ' + fmtINR(discPaise) + ' = ' + fmtINR(total) + ' • ' + t('balance') + ': ' + fmtINR(Math.max(0, total - paid));
+      return { price: price, discPaise: discPaise, total: total, paid: paid, joining: joining, days: opt ? parseInt(opt.getAttribute('data-days'), 10) || 30 : 30 };
     }
     ['cfPlan', 'cfDisc', 'cfDiscType', 'cfPart', 'cfPaid'].forEach(function (id) {
       box.querySelector('#' + id).addEventListener('input', calc);
       box.querySelector('#' + id).addEventListener('change', calc);
     });
     box.querySelector('#cfPlan').addEventListener('change', function (ev) {
-      box.querySelector('#cfPlanInfo').textContent = planInfoText(ev.target.value);
+      var cm = members.find(function (x) { return String(x.id || mNo(x)) === box.querySelector('#cfMember').value; });
+      box.querySelector('#cfPlanInfo').textContent = planInfoText(ev.target.value, cm);
     });
     box.querySelector('#cfMember').addEventListener('change', refreshDueBox);
     box.querySelector('#cfDue').addEventListener('change', syncDueMode);
@@ -988,7 +1030,7 @@
             id: uid(), receiptNo: no2, createdAt: Date.now(),
             memberId: dueInput.memberId, memberName: mName(m), memberNo: mNo(m),
             planId: null, planName: '',
-            amountPaise: c.paid, discountPaise: 0,
+            amountPaise: c.paid, joiningFeePaise: 0, discountPaise: 0,
             paidPaise: c.paid, duePaise: 0,
             mode: dueInput.mode, status: 'active',
             startDate: dueInput.startDate, endDate: null,
@@ -1023,6 +1065,8 @@
       var curEnd = toMs(mPlanEnd(m));
       if (isRenew && curEnd && curEnd > startDate) startDate = curEnd;
       var input = {
+        // amountPaise is the plan price only — Store.collectFee adds the
+        // first-payment joining fee itself and stores it on the receipt.
         memberId: m.id || mNo(m), planId: planId,
         amountPaise: c.price, discountPaise: c.discPaise, paidPaise: c.paid,
         discountReason: box.querySelector('#cfDiscReason').value.trim(),
@@ -1035,7 +1079,11 @@
           id: uid(), receiptNo: no, createdAt: Date.now(),
           memberId: input.memberId, memberName: mName(m), memberNo: mNo(m),
           planId: planId, planName: planName,
-          amountPaise: c.price, discountPaise: c.discPaise,
+          // Demo mirrors Store.collectFee: the receipt total is the plan
+          // price + the first-payment joining fee, and the fee is stored
+          // on the record so the receipt shows it as its own line.
+          amountPaise: c.price + c.joining, joiningFeePaise: c.joining,
+          discountPaise: c.discPaise,
           discountReason: input.discountReason || '',
           paidPaise: c.paid, duePaise: Math.max(0, c.total - c.paid),
           mode: input.mode, status: 'active',
@@ -1375,6 +1423,7 @@
     parseCsv: parseCsv,
     validateImportRows: validateImportRows,
     attendanceCalendarDays: attendanceCalendarDays,
+    firstPaymentJoiningFee: firstPaymentJoiningFee,
     openAdd: function () {
       showScreenSafe('members');
       global.setTimeout(function () {
