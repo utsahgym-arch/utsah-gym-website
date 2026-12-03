@@ -704,9 +704,24 @@
       return storeAsync('getSettings', [gymId], null).then(function (s) {
         var st = s || {};
         var ts = trialState(gym);
+        // The trial card shows the gym's real state. While on trial it is
+        // the trial end + days left. Once Active the trial is over — the
+        // paid-until date is what matters, because trialState daysLeft is
+        // Infinity for Active ("this state does not expire"), which is not
+        // a count of trial days (3 Dec 2026: the card read "Trial days
+        // left: ∞" on a paid gym).
+        var trialCard = '';
+        if (ts.trialEnd) {
+          if (ts.state === 'active') {
+            var paidUntil = toMs((gym.subscription || {}).paidUntil);
+            trialCard = '<div class="card">' + esc(t('trialEnds')) + ': ' + esc(fmtDate(ts.trialEnd)) + ' — ' + esc(t('validTill')) + ': ' + esc(paidUntil != null ? fmtDate(paidUntil) : t('active')) + '</div>';
+          } else {
+            trialCard = '<div class="card">' + esc(t('trialEnds')) + ': ' + esc(fmtDate(ts.trialEnd)) + ' — ' + esc(t('trialDaysLeft')) + ': ' + esc(String(ts.daysLeft)) + '</div>';
+          }
+        }
         el.innerHTML =
           '<h1>' + esc(t('settingsTitle')) + '</h1>' +
-          (ts.trialEnd ? '<div class="card">' + esc(t('trialEnds')) + ': ' + esc(fmtDate(ts.trialEnd)) + ' — ' + esc(t('trialDaysLeft')) + ': ' + esc(String(ts.daysLeft === Infinity ? '∞' : ts.daysLeft)) + '</div>' : '') +
+          trialCard +
           '<form id="settingsForm">' +
           '<h2>' + esc(t('language')) + '</h2>' +
           '<div class="row">' +

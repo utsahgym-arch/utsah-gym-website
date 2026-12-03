@@ -455,7 +455,12 @@
       // Store.savePlan(gymId, plan) — add and edit are the same call.
       // Clear the form at once: the save is confirmed by the toast +
       // the refreshed list, not by the filled form lingering.
-      DB.add('plans', 'savePlan', rec).then(function () { formBox.innerHTML = ''; toast(t('planSaved')); global.App.rerender(); });
+      var planSaveBtn = formBox.querySelector('#planForm button[type="submit"]');
+      if (planSaveBtn) planSaveBtn.disabled = true;
+      DB.add('plans', 'savePlan', rec).then(function () { formBox.innerHTML = ''; toast(t('planSaved')); global.App.rerender(); }).catch(function (err) {
+        if (planSaveBtn) planSaveBtn.disabled = false;
+        toast((err && err.message) || t('error'));
+      });
     });
   }
 
@@ -555,6 +560,11 @@
       var name = box.querySelector('#amName').value.trim();
       var mobile = box.querySelector('#amMobile').value.trim();
       if (!name || !mobile) { toast(t('fillRequired')); return; }
+      // In-flight: the write takes seconds on a live gym, so disable Save
+      // at once — the greyed-out button is the proof the click registered.
+      // Re-enabled on failure below; on success the form is cleared.
+      var saveBtn = box.querySelector('#addMemberForm button[type="submit"]');
+      if (saveBtn) saveBtn.disabled = true;
       var planId = box.querySelector('#amPlan').value || null;
       var joinStr = box.querySelector('#amJoin').value;
       var rec = {
@@ -589,26 +599,26 @@
           toast(t('memberSaved'));
           global.App.rerender();
         }).catch(function (err) {
+          if (saveBtn) saveBtn.disabled = false;
           toast((err && err.message) || t('error'));
         });
         return;
       }
       // Store.addMember assigns the member number (UG1001…) server-side and
       // refuses a duplicate mobile. Plan validity starts on fee collection.
+      // After the save the form clears at once in EVERY path and the
+      // refreshed list is the confirmation — the app no longer jumps to
+      // the Fees screen on its own (3 Dec 2026: the jump left the filled
+      // form on screen for seconds, showed no in-place confirmation, and
+      // read as an unexplained navigation). Collecting the fee is one tap
+      // on the member row or the Fees screen.
       DB.callStrict('addMember', [rec]).then(function (memberId) {
         if (demo()) { global.Demo.add('members', Object.assign({ id: uid(), memberNo: 'M' + String(members.length + 1).padStart(3, '0'), status: 'active', duePaise: 0 }, rec)); }
+        box.innerHTML = '';
         toast(t('memberSaved'));
-        if (planId && memberId) {
-          var m = { id: memberId, name: name, mobile: mobile, planId: planId };
-          global.App.showScreen('fees');
-          if (global.MembersUI) global.MembersUI.openCollect(false, m);
-        } else {
-          // Clear the form at once (same as Cancel): the save is
-          // confirmed by the toast + the refreshed list.
-          box.innerHTML = '';
-          global.App.rerender();
-        }
+        global.App.rerender();
       }).catch(function (e) {
+        if (saveBtn) saveBtn.disabled = false;
         toast((e && e.message) || t('error'));
       });
     });
