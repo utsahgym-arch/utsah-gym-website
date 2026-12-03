@@ -1,0 +1,641 @@
+/* Utsah Gym — GST invoices (Worker C)
+ * window.GST + registers window.Screens.gst
+ * Store contract (Worker A, app/js/store.js): Store.getSettings(),
+ * Store.saveSettings(patch), Store.createInvoice(data),
+ * Store.listInvoices(filter), Store.createCreditNote(data),
+ * Store.listCreditNotes(), Store.salesRegister(year, month),
+ * Store.listReceipts(filter) — invoices are raised from fee receipts.
+ * PDF/download helpers (Worker B): window.PDF.invoice (guarded),
+ * window.App.download (guarded).
+ *
+ * DRAFT FORMAT — a chartered accountant must confirm this invoice format
+ * before it is used for real billing (spec section 8.3). The UI says so.
+ * Amounts in paise. Dates shown DD-MM-YYYY.
+ * GST math: inclusive total -> taxable = total / (1 + rate); same state
+ * (gym state == place of supply) => CGST + SGST split equally; otherwise
+ * IGST only. Invoice number: UG/<BRANCH>/<FY>/NNNN per branch + FY.
+ */
+(function () {
+  'use strict';
+
+  var KEYS = {
+    mr: {
+      'gst.title': 'जीएसटी इनव्हॉइस',
+      'gst.subtitle': 'फीच्या पावतीवरून टॅक्स इनव्हॉइस बनवा. हा फॉरमॅट अजून मसुदा आहे.',
+      'gst.draftNote': 'महत्त्वाचं: हा इनव्हॉइस फॉरमॅट अजून मसुदा आहे. खऱ्या बिलिंगसाठी वापरण्यापूर्वी चार्टर्ड अकाउंटंटने (सीए) याला मान्यता द्यायला हवी.',
+      'gst.settings': 'जीएसटी सेटिंग्ज',
+      'gst.gstin': 'जीएसटीआयएन',
+      'gst.legalName': 'कायदेशीर नाव',
+      'gst.state': 'राज्य',
+      'gst.address': 'पत्ता',
+      'gst.taxRate': 'जीएसटी दर (%)',
+      'gst.sac': 'एसएसी कोड',
+      'gst.branch': 'शाखा',
+      'gst.branchCode': 'शाखा कोड',
+      'gst.save': 'जतन करा',
+      'gst.saved': 'जतन झालं.',
+      'gst.newInvoice': 'नवीन इनव्हॉइस बनवा',
+      'gst.member': 'मेंबर',
+      'gst.receipt': 'पावती',
+      'gst.placeOfSupply': 'पुरवठ्याचं राज्य',
+      'gst.amount': 'रक्कम (एकूण, जीएसटीसह)',
+      'gst.description': 'तपशील',
+      'gst.create': 'इनव्हॉइस बनवा',
+      'gst.invoiceNo': 'इनव्हॉइस नंबर',
+      'gst.date': 'तारीख',
+      'gst.taxable': 'करपात्र रक्कम',
+      'gst.cgst': 'सीजीएसटी',
+      'gst.sgst': 'एसजीएसटी',
+      'gst.igst': 'आयजीएसटी',
+      'gst.total': 'एकूण',
+      'gst.invoices': 'इनव्हॉइस',
+      'gst.creditNotes': 'क्रेडिट नोट',
+      'gst.newCreditNote': 'क्रेडिट नोट बनवा',
+      'gst.creditReason': 'कारण',
+      'gst.creditCancel': 'पावती रद्द केली',
+      'gst.creditRefund': 'परतावा',
+      'gst.creditOther': 'इतर',
+      'gst.register': 'विक्री नोंदवही',
+      'gst.registerNote': 'महिन्याची विक्री नोंदवही — सीएला द्यायला सीएसव्ही किंवा पीडीएफ डाऊनलोड करा.',
+      'gst.downloadCsv': 'सीएसव्ही डाऊनलोड करा',
+      'gst.downloadPdf': 'पीडीएफ डाऊनलोड करा',
+      'gst.viewPdf': 'पीडीएफ पहा',
+      'gst.pdfUnavailable': 'पीडीएफ अजून उपलब्ध नाही. कृपया नंतर प्रयत्न करा.',
+      'gst.noInvoices': 'अजून एकही इनव्हॉइस नाही.',
+      'gst.noRegister': 'या महिन्यात अजून नोंदी नाहीत.',
+      'gst.required': 'मेंबर, रक्कम आणि पुरवठ्याचं राज्य भरणं गरजेचं आहे.',
+      'gst.storeMissing': 'जीएसटीची माहिती अजून उपलब्ध नाही. कृपया थोड्या वेळाने पुन्हा प्रयत्न करा.',
+      'gst.back': 'मागे',
+      'gst.month': 'महिना',
+      'gst.year': 'वर्ष',
+      'gst.cancel': 'रद्द करा'
+    },
+    hi: {
+      'gst.title': 'जीएसटी इनवॉइस',
+      'gst.subtitle': 'फीस की रसीद से टैक्स इनवॉइस बनाएँ। यह फॉर्मेट अभी मसौदा है।',
+      'gst.draftNote': 'महत्वपूर्ण: यह इनवॉइस फॉर्मेट अभी मसौदा है। असली बिलिंग के लिए इस्तेमाल करने से पहले चार्टर्ड अकाउंटेंट (सीए) को इसे मंज़ूरी देनी होगी।',
+      'gst.settings': 'जीएसटी सेटिंग्स',
+      'gst.gstin': 'जीएसटीआईएन',
+      'gst.legalName': 'कानूनी नाम',
+      'gst.state': 'राज्य',
+      'gst.address': 'पता',
+      'gst.taxRate': 'जीएसटी दर (%)',
+      'gst.sac': 'एसएसी कोड',
+      'gst.branch': 'शाखा',
+      'gst.branchCode': 'शाखा कोड',
+      'gst.save': 'सहेजें',
+      'gst.saved': 'सहेजा गया।',
+      'gst.newInvoice': 'नया इनवॉइस बनाएँ',
+      'gst.member': 'मेंबर',
+      'gst.receipt': 'रसीद',
+      'gst.placeOfSupply': 'आपूर्ति का राज्य',
+      'gst.amount': 'रकम (कुल, जीएसटी सहित)',
+      'gst.description': 'विवरण',
+      'gst.create': 'इनवॉइस बनाएँ',
+      'gst.invoiceNo': 'इनवॉइस नंबर',
+      'gst.date': 'तारीख',
+      'gst.taxable': 'कर योग्य रकम',
+      'gst.cgst': 'सीजीएसटी',
+      'gst.sgst': 'एसजीएसटी',
+      'gst.igst': 'आईजीएसटी',
+      'gst.total': 'कुल',
+      'gst.invoices': 'इनवॉइस',
+      'gst.creditNotes': 'क्रेडिट नोट',
+      'gst.newCreditNote': 'क्रेडिट नोट बनाएँ',
+      'gst.creditReason': 'कारण',
+      'gst.creditCancel': 'रसीद रद्द की',
+      'gst.creditRefund': 'वापसी',
+      'gst.creditOther': 'अन्य',
+      'gst.register': 'बिक्री रजिस्टर',
+      'gst.registerNote': 'महीने का बिक्री रजिस्टर — सीए को देने के लिए सीएसवी या पीडीएफ डाउनलोड करें।',
+      'gst.downloadCsv': 'सीएसवी डाउनलोड करें',
+      'gst.downloadPdf': 'पीडीएफ डाउनलोड करें',
+      'gst.viewPdf': 'पीडीएफ देखें',
+      'gst.pdfUnavailable': 'पीडीएफ अभी उपलब्ध नहीं है। कृपया बाद में कोशिश करें।',
+      'gst.noInvoices': 'अभी कोई इनवॉइस नहीं है।',
+      'gst.noRegister': 'इस महीने अभी कोई प्रविष्टि नहीं है।',
+      'gst.required': 'मेंबर, रकम और आपूर्ति का राज्य भरना ज़रूरी है।',
+      'gst.storeMissing': 'जीएसटी की जानकारी अभी उपलब्ध नहीं है। कृपया थोड़ी देर में फिर से कोशिश करें।',
+      'gst.back': 'वापस',
+      'gst.month': 'महीना',
+      'gst.year': 'वर्ष',
+      'gst.cancel': 'रद्द करें'
+    },
+    en: {
+      'gst.title': 'GST Invoices',
+      'gst.subtitle': 'Make a tax invoice from a fee receipt. This format is still a draft.',
+      'gst.draftNote': 'Important: this invoice format is still a DRAFT. A chartered accountant (CA) must confirm it before it is used for real billing.',
+      'gst.settings': 'GST settings',
+      'gst.gstin': 'GSTIN',
+      'gst.legalName': 'Legal name',
+      'gst.state': 'State',
+      'gst.address': 'Address',
+      'gst.taxRate': 'GST rate (%)',
+      'gst.sac': 'SAC code',
+      'gst.branch': 'Branch',
+      'gst.branchCode': 'Branch code',
+      'gst.save': 'Save',
+      'gst.saved': 'Saved.',
+      'gst.newInvoice': 'Create new invoice',
+      'gst.member': 'Member',
+      'gst.receipt': 'Receipt',
+      'gst.placeOfSupply': 'Place of supply state',
+      'gst.amount': 'Amount (total, including GST)',
+      'gst.description': 'Description',
+      'gst.create': 'Create invoice',
+      'gst.invoiceNo': 'Invoice number',
+      'gst.date': 'Date',
+      'gst.taxable': 'Taxable value',
+      'gst.cgst': 'CGST',
+      'gst.sgst': 'SGST',
+      'gst.igst': 'IGST',
+      'gst.total': 'Total',
+      'gst.invoices': 'Invoices',
+      'gst.creditNotes': 'Credit notes',
+      'gst.newCreditNote': 'Create credit note',
+      'gst.creditReason': 'Reason',
+      'gst.creditCancel': 'Receipt cancelled',
+      'gst.creditRefund': 'Refund',
+      'gst.creditOther': 'Other',
+      'gst.register': 'Sales register',
+      'gst.registerNote': 'Monthly sales register — download CSV or PDF to give to the CA.',
+      'gst.downloadCsv': 'Download CSV',
+      'gst.downloadPdf': 'Download PDF',
+      'gst.viewPdf': 'View PDF',
+      'gst.pdfUnavailable': 'PDF is not available yet. Please try again later.',
+      'gst.noInvoices': 'No invoices yet.',
+      'gst.noRegister': 'No entries this month yet.',
+      'gst.required': 'Member, amount and place of supply state are required.',
+      'gst.storeMissing': 'GST data is not available yet. Please try again in a little while.',
+      'gst.back': 'Back',
+      'gst.month': 'Month',
+      'gst.year': 'Year',
+      'gst.cancel': 'Cancel'
+    }
+  };
+
+  var INDIAN_STATES = [
+    'Maharashtra', 'Delhi', 'Karnataka', 'Tamil Nadu', 'Telangana', 'Gujarat',
+    'Uttar Pradesh', 'West Bengal', 'Rajasthan', 'Madhya Pradesh', 'Kerala',
+    'Punjab', 'Haryana', 'Bihar', 'Odisha', 'Assam', 'Goa', 'Chhattisgarh',
+    'Jharkhand', 'Uttarakhand', 'Himachal Pradesh', 'Jammu and Kashmir',
+    'Andhra Pradesh', 'Tripura', 'Manipur', 'Meghalaya', 'Nagaland', 'Mizoram',
+    'Arunachal Pradesh', 'Sikkim', 'Ladakh', 'Chandigarh', 'Puducherry',
+    'Andaman and Nicobar Islands', 'Dadra and Nagar Haveli and Daman and Diu', 'Lakshadweep'
+  ];
+
+  /* ---------- pure helpers (also exported for node tests) ---------- */
+  function esc(s) {
+    return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+    });
+  }
+  function fmtINR(paise) {
+    var n = Math.round((paise || 0) / 100);
+    return '₹' + n.toLocaleString('en-IN');
+  }
+  function fmtMoney(paise) {
+    return '₹' + ((paise || 0) / 100).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  }
+  function fmtDate(d) {
+    if (!d) return '';
+    var dt = d instanceof Date ? d : new Date(d);
+    if (isNaN(dt.getTime())) return '';
+    var dd = String(dt.getDate()).padStart(2, '0');
+    var mm = String(dt.getMonth() + 1).padStart(2, '0');
+    return dd + '-' + mm + '-' + dt.getFullYear();
+  }
+  // Financial year for a date: April–March, e.g. 2026-27.
+  function fyFor(d) {
+    var dt = d instanceof Date ? d : new Date(d);
+    var y = dt.getFullYear();
+    var m = dt.getMonth(); // 0-based; April = 3
+    if (m >= 3) return y + '-' + String((y + 1) % 100).padStart(2, '0');
+    return (y - 1) + '-' + String(y % 100).padStart(2, '0');
+  }
+  // Invoice number series per branch + financial year.
+  function invoiceNumber(branchCode, date, seq) {
+    var code = String(branchCode || 'MAIN').toUpperCase().replace(/[^A-Z0-9]/g, '') || 'MAIN';
+    return 'UG/' + code + '/' + fyFor(date) + '/' + String(seq).padStart(4, '0');
+  }
+  function creditNoteNumber(branchCode, date, seq) {
+    return invoiceNumber(branchCode, date, seq).replace('UG/', 'UG/CN-');
+  }
+  // GST split on an INCLUSIVE total (paise). Same state => CGST+SGST,
+  // other state => IGST. Rounding: cgst = round(tax/2), sgst = tax - cgst,
+  // so cgst + sgst always equals the tax exactly.
+  function splitTax(totalPaise, ratePct, sameState) {
+    var total = Math.round(totalPaise || 0);
+    var rate = Number(ratePct) || 0;
+    var taxable = rate > 0 ? Math.round(total / (1 + rate / 100)) : total;
+    var tax = total - taxable;
+    if (sameState) {
+      var cgst = Math.round(tax / 2);
+      return { taxable: taxable, cgst: cgst, sgst: tax - cgst, igst: 0, total: total, rate: rate };
+    }
+    return { taxable: taxable, cgst: 0, sgst: 0, igst: tax, total: total, rate: rate };
+  }
+  function registerToCsv(rows) {
+    var head = ['Invoice No', 'Date', 'Member', 'Description', 'Taxable', 'CGST', 'SGST', 'IGST', 'Total'];
+    function cell(v) { return '"' + String(v == null ? '' : v).replace(/"/g, '""') + '"'; }
+    var lines = [head.map(cell).join(',')];
+    rows.forEach(function (r) {
+      lines.push([
+        r.invoiceNo || '', fmtDate(r.date), r.memberName || '', r.description || '',
+        (((r.taxablePaise != null ? r.taxablePaise : r.taxable) || 0) / 100).toFixed(2),
+        (((r.cgstPaise != null ? r.cgstPaise : r.cgst) || 0) / 100).toFixed(2),
+        (((r.sgstPaise != null ? r.sgstPaise : r.sgst) || 0) / 100).toFixed(2),
+        (((r.igstPaise != null ? r.igstPaise : r.igst) || 0) / 100).toFixed(2),
+        (((r.totalPaise != null ? r.totalPaise : r.total) || 0) / 100).toFixed(2)
+      ].map(cell).join(','));
+    });
+    return lines.join('\n');
+  }
+
+  var pure = {
+    esc: esc, fmtINR: fmtINR, fmtMoney: fmtMoney, fmtDate: fmtDate,
+    fyFor: fyFor, invoiceNumber: invoiceNumber, creditNoteNumber: creditNoteNumber,
+    splitTax: splitTax, registerToCsv: registerToCsv
+  };
+
+  /* ---------- browser wiring ---------- */
+  if (typeof window !== 'undefined') {
+    if (window.I18N && typeof window.I18N.add === 'function') window.I18N.add(KEYS);
+    var T = function (k) {
+      if (window.I18N && typeof window.I18N.t === 'function') return window.I18N.t(k);
+      return (KEYS.en && KEYS.en[k]) || k;
+    };
+
+    function storeFn(name) {
+      var s = window.Store;
+      if (!s || typeof s[name] !== 'function') return null;
+      return s[name].bind(s);
+    }
+    async function callStore(name) {
+      var fn = storeFn(name);
+      if (!fn) throw new Error('Store.' + name + ' unavailable');
+      var args = Array.prototype.slice.call(arguments, 1);
+      return await fn.apply(null, args);
+    }
+
+    /* Gym resolution + demo routing (integration fix) — same pattern as
+     * crm.js: every Store function takes gymId FIRST, and this module's
+     * original calls never passed one. call() resolves the current gym
+     * id and prepends it; in demo mode it answers from Demo's in-memory
+     * sample data (invoices live in Demo's 'invoices' kind). */
+    var gymIdCache = null;
+    function inDemo() {
+      return !!(window.App && typeof window.App.isDemo === 'function' && window.App.isDemo());
+    }
+    function gymId() {
+      if (inDemo()) return Promise.resolve('demo-gym');
+      if (gymIdCache) return Promise.resolve(gymIdCache);
+      if (window.App && typeof window.App.resolveGymId === 'function') {
+        return window.App.resolveGymId().then(function (id) { gymIdCache = id; return id; });
+      }
+      return Promise.resolve(null);
+    }
+    async function call(name) {
+      var args = Array.prototype.slice.call(arguments, 1);
+      if (inDemo()) return demoCall(name, args);
+      var id = await gymId();
+      if (!id) throw new Error('Store.' + name + ' unavailable (no gym)');
+      return await callStore.apply(null, [name, id].concat(args));
+    }
+    /* Demo-mode equivalents (in-memory sample data only, nothing saved). */
+    async function demoCall(name, args) {
+      var D = window.Demo;
+      var list = function (kind) { return (D && typeof D.list === 'function') ? D.list(kind) : []; };
+      switch (name) {
+        case 'getSettings':
+          return { gstin: '', legalName: 'Power Fitness Gym', state: 'Maharashtra', address: '', taxRate: 18, sac: '', branchCode: 'MAIN' };
+        case 'listInvoices': return list('invoices');
+        case 'listCreditNotes': {
+          var out = [];
+          list('invoices').forEach(function (inv) {
+            (inv.creditNotes || []).forEach(function (cn) {
+              out.push(Object.assign({}, cn, { invoiceId: inv.id, invoiceNo: inv.invoiceNo || '', memberName: inv.memberName || '', date: cn.createdAt || inv.createdAt || null, totalPaise: cn.amountPaise || 0 }));
+            });
+          });
+          return out.sort(function (a, b) { return (b.createdAt || 0) - (a.createdAt || 0); });
+        }
+        case 'saveSettings': return true;
+        case 'salesRegister': {
+          var month = args[0];
+          var invs = list('invoices').filter(function (i) { return (i.monthKey || '') === month; });
+          var sum = function (f) { return invs.reduce(function (s, i) { return s + (Number(i[f]) || 0); }, 0); };
+          var credit = invs.reduce(function (s, i) { return s + (i.creditNotes || []).reduce(function (a, c) { return a + (Number(c.amountPaise) || 0); }, 0); }, 0);
+          return { month: month, invoices: invs, totalPaise: sum('totalPaise'), creditPaise: credit, netPaise: sum('totalPaise') - credit, cgstPaise: sum('cgstPaise'), sgstPaise: sum('sgstPaise'), igstPaise: sum('igstPaise') };
+        }
+        case 'listReceipts': {
+          var pays = list('payments');
+          if (args[0] && args[0].invoiced === false) {
+            var used = {};
+            list('invoices').forEach(function (inv) { if (inv.receiptId) used[inv.receiptId] = true; });
+            pays = pays.filter(function (p) { return !used[p.id]; });
+          }
+          return pays;
+        }
+        case 'createInvoice': {
+          var data = args[0] || {};
+          var inv = Object.assign({}, data, {
+            id: 'demo-inv-' + Date.now(),
+            invoiceNo: 'UG/MAIN/' + fyFor(new Date()) + '/DEMO',
+            createdAt: Date.now(), monthKey: (new Date().toISOString().slice(0, 7)),
+            status: 'issued', creditNotes: []
+          });
+          D.add('invoices', inv);
+          return inv;
+        }
+        case 'createCreditNote': {
+          var invId = args[0], cdata = args[1] || {};
+          var inv = list('invoices').find(function (i) { return String(i.id) === String(invId); });
+          if (!inv) throw new Error('INVOICE_NOT_FOUND');
+          var note = { id: 'cn_' + Date.now(), amountPaise: Number(cdata.amountPaise) || 0, reason: cdata.reason || '', createdAt: Date.now() };
+          D.update('invoices', inv.id, { creditNotes: (inv.creditNotes || []).concat([note]), status: 'credit-noted' });
+          return note;
+        }
+        default: throw new Error('Store.' + name + ' unavailable in demo');
+      }
+    }
+    function screenEl() { return document.getElementById('screen'); }
+    function toast(msg) {
+      if (window.App && typeof window.App.toast === 'function') window.App.toast(msg);
+      else alert(msg);
+    }
+    function download(filename, content, mime) {
+      if (window.App && typeof window.App.download === 'function') {
+        window.App.download(filename, content, mime);
+        return true;
+      }
+      // Fallback: plain browser download.
+      try {
+        var blob = new Blob([content], { type: mime || 'text/plain' });
+        var a = document.createElement('a');
+        a.href = URL.createObjectURL(blob);
+        a.download = filename;
+        a.click();
+        setTimeout(function () { URL.revokeObjectURL(a.href); }, 5000);
+        return true;
+      } catch (e) { return false; }
+    }
+    function stateOptions(selected) {
+      return INDIAN_STATES.map(function (s) {
+        return '<option' + (s === selected ? ' selected' : '') + '>' + esc(s) + '</option>';
+      }).join('');
+    }
+    function fieldRow(label, inner) {
+      return '<label class="field"><span>' + esc(label) + '</span>' + inner + '</label>';
+    }
+
+    async function render() {
+      var el = screenEl();
+      if (!el) return;
+      var settings = {};
+      var invoices = [];
+      var creditNotes = [];
+      try { settings = await call('getSettings') || {}; } catch (e) { settings = {}; }
+      try { invoices = await call('listInvoices', {}) || []; } catch (e) { invoices = []; }
+      try { creditNotes = await call('listCreditNotes') || []; } catch (e) { creditNotes = []; }
+
+      var invRows = invoices.length ? invoices.map(function (inv, i) {
+        return '<div class="list-row"><div><strong>' + esc(inv.invoiceNo || '') + '</strong> · ' + esc(fmtDate(inv.date)) + '<br>' +
+          '<span class="muted">' + esc(inv.memberName || '') + ' · ' + esc(fmtMoney(inv.totalPaise != null ? inv.totalPaise : inv.total)) + '</span></div>' +
+          '<div class="row-actions"><button class="btn small" data-inv-pdf="' + i + '">' + esc(T('gst.viewPdf')) + '</button></div></div>';
+      }).join('') : '<p class="muted">' + esc(T('gst.noInvoices')) + '</p>';
+
+      var cnRows = creditNotes.length ? creditNotes.map(function (cn) {
+        return '<div class="list-row"><div><strong>' + esc(cn.creditNoteNo || cn.invoiceNo || '') + '</strong> · ' + esc(fmtDate(cn.date)) + '<br>' +
+          '<span class="muted">' + esc(cn.memberName || '') + ' · ' + esc(fmtMoney(cn.totalPaise != null ? cn.totalPaise : cn.total)) + ' · ' + esc(cn.reason || '') + '</span></div></div>';
+      }).join('') : '<p class="muted">—</p>';
+
+      var now = new Date();
+      var monthOpts = '';
+      for (var m = 1; m <= 12; m++) {
+        monthOpts += '<option value="' + m + '"' + (m === now.getMonth() + 1 ? ' selected' : '') + '>' + m + '</option>';
+      }
+
+      el.innerHTML =
+        '<div class="card"><h2>' + esc(T('gst.title')) + '</h2><p class="muted">' + esc(T('gst.subtitle')) + '</p>' +
+        '<p class="notice"><strong>' + esc(T('gst.draftNote')) + '</strong></p>' +
+        '<div class="toolbar"><button class="btn primary" id="gst-new">' + esc(T('gst.newInvoice')) + '</button> ' +
+        '<button class="btn" id="gst-cn">' + esc(T('gst.newCreditNote')) + '</button></div></div>' +
+
+        '<div class="card"><h3>' + esc(T('gst.settings')) + '</h3><form id="gst-settings-form">' +
+        fieldRow(T('gst.gstin'), '<input name="gstin" value="' + esc(settings.gstin || '') + '">') +
+        fieldRow(T('gst.legalName'), '<input name="legalName" value="' + esc(settings.legalName || settings.gymName || '') + '">') +
+        fieldRow(T('gst.state'), '<select name="state">' + stateOptions(settings.state || 'Maharashtra') + '</select>') +
+        fieldRow(T('gst.address'), '<textarea name="address">' + esc(settings.address || '') + '</textarea>') +
+        fieldRow(T('gst.taxRate'), '<input name="taxRate" type="number" min="0" max="28" step="0.01" value="' + esc(settings.taxRate != null ? settings.taxRate : 18) + '">') +
+        fieldRow(T('gst.sac'), '<input name="sac" value="' + esc(settings.sac || '') + '">') +
+        fieldRow(T('gst.branchCode'), '<input name="branchCode" value="' + esc(settings.branchCode || 'MAIN') + '">') +
+        '<button type="submit" class="btn primary">' + esc(T('gst.save')) + '</button></form></div>' +
+
+        '<div class="card"><h3>' + esc(T('gst.invoices')) + '</h3><div class="list">' + invRows + '</div></div>' +
+        '<div class="card"><h3>' + esc(T('gst.creditNotes')) + '</h3><div class="list">' + cnRows + '</div></div>' +
+
+        '<div class="card"><h3>' + esc(T('gst.register')) + '</h3><p class="muted">' + esc(T('gst.registerNote')) + '</p>' +
+        '<div class="toolbar"><label>' + esc(T('gst.month')) + ' <select id="gst-reg-month">' + monthOpts + '</select></label>' +
+        '<label>' + esc(T('gst.year')) + ' <input id="gst-reg-year" type="number" value="' + now.getFullYear() + '" style="width:6em"></label>' +
+        '<button class="btn" id="gst-reg-csv">' + esc(T('gst.downloadCsv')) + '</button> ' +
+        '<button class="btn" id="gst-reg-pdf">' + esc(T('gst.downloadPdf')) + '</button></div></div>';
+
+      el.querySelector('#gst-new').addEventListener('click', function () { showInvoiceForm(settings); });
+      el.querySelector('#gst-cn').addEventListener('click', function () { showCreditNoteForm(settings, invoices); });
+      el.querySelector('#gst-settings-form').addEventListener('submit', async function (ev) {
+        ev.preventDefault();
+        var fd = new FormData(ev.target);
+        try {
+          await call('saveSettings', {
+            gstin: String(fd.get('gstin') || '').trim(),
+            legalName: String(fd.get('legalName') || '').trim(),
+            state: fd.get('state'),
+            address: String(fd.get('address') || '').trim(),
+            taxRate: Number(fd.get('taxRate')) || 0,
+            sac: String(fd.get('sac') || '').trim(),
+            branchCode: String(fd.get('branchCode') || 'MAIN').trim()
+          });
+          toast(T('gst.saved'));
+        } catch (err) { toast(T('gst.storeMissing')); }
+      });
+      el.querySelectorAll('[data-inv-pdf]').forEach(function (b) {
+        b.addEventListener('click', function () { openInvoicePdf(invoices[Number(b.getAttribute('data-inv-pdf'))], settings); });
+      });
+      el.querySelector('#gst-reg-csv').addEventListener('click', async function () {
+        var y = Number(el.querySelector('#gst-reg-year').value);
+        var mo = Number(el.querySelector('#gst-reg-month').value);
+        var monthKey = y + '-' + String(mo).padStart(2, '0');
+        var rows = [];
+        try { var reg = await call('salesRegister', monthKey) || {}; rows = reg.invoices || []; } catch (e) { toast(T('gst.storeMissing')); return; }
+        if (!rows.length) { toast(T('gst.noRegister')); return; }
+        download('sales-register-' + monthKey + '.csv', registerToCsv(rows), 'text/csv');
+      });
+      el.querySelector('#gst-reg-pdf').addEventListener('click', async function () {
+        var y = Number(el.querySelector('#gst-reg-year').value);
+        var mo = Number(el.querySelector('#gst-reg-month').value);
+        var monthKey = y + '-' + String(mo).padStart(2, '0');
+        var rows = [];
+        try { var reg = await call('salesRegister', monthKey) || {}; rows = reg.invoices || []; } catch (e) { toast(T('gst.storeMissing')); return; }
+        if (!rows.length) { toast(T('gst.noRegister')); return; }
+        if (window.PDF && typeof window.PDF.salesRegister === 'function') {
+          window.PDF.salesRegister(rows, y, mo, settings);
+        } else if (window.PDF && typeof window.PDF.register === 'function') {
+          window.PDF.register(rows, y, mo, settings);
+        } else {
+          toast(T('gst.pdfUnavailable'));
+        }
+      });
+    }
+
+    function openInvoicePdf(inv, settings) {
+      if (!inv) return;
+      if (window.PDF && typeof window.PDF.invoice === 'function') {
+        window.PDF.invoice(inv, settings);
+      } else {
+        toast(T('gst.pdfUnavailable'));
+      }
+    }
+
+    async function showInvoiceForm(settings) {
+      var el = screenEl();
+      var receipts = [];
+      try { receipts = await call('listReceipts', { invoiced: false }) || []; } catch (e) { receipts = []; }
+      var receiptOpts = '<option value="">—</option>' + receipts.map(function (r) {
+        return '<option value="' + esc(r.id || '') + '" data-amount="' + (r.amountPaise || 0) + '" data-member="' + esc(r.memberName || '') + '">' +
+          esc(fmtDate(r.date || r.createdAt) + ' · ' + (r.memberName || '') + ' · ' + fmtMoney(r.amountPaise || 0)) + '</option>';
+      }).join('');
+      var rate = settings.taxRate != null ? settings.taxRate : 18;
+
+      el.innerHTML = '<div class="card"><h2>' + esc(T('gst.newInvoice')) + '</h2>' +
+        '<p class="notice"><strong>' + esc(T('gst.draftNote')) + '</strong></p>' +
+        '<form id="gst-inv-form">' +
+        fieldRow(T('gst.receipt'), '<select name="receiptId">' + receiptOpts + '</select>') +
+        fieldRow(T('gst.member'), '<input name="memberName" required>') +
+        fieldRow(T('gst.amount'), '<input name="amountRs" type="number" min="0" step="0.01" required>') +
+        fieldRow(T('gst.description'), '<input name="description" value="Gym membership fee">') +
+        fieldRow(T('gst.placeOfSupply'), '<select name="placeOfSupply">' + stateOptions(settings.state || 'Maharashtra') + '</select>') +
+        '<div id="gst-preview" class="muted"></div>' +
+        '<div class="toolbar"><button type="submit" class="btn primary">' + esc(T('gst.create')) + '</button> ' +
+        '<button type="button" class="btn" id="gst-inv-cancel">' + esc(T('gst.cancel')) + '</button></div>' +
+        '</form></div>';
+
+      var form = el.querySelector('#gst-inv-form');
+      function preview() {
+        var fd = new FormData(form);
+        var amt = Math.round((Number(fd.get('amountRs')) || 0) * 100);
+        var same = fd.get('placeOfSupply') === (settings.state || 'Maharashtra');
+        var s = splitTax(amt, rate, same);
+        el.querySelector('#gst-preview').innerHTML =
+          esc(T('gst.taxable')) + ': ' + esc(fmtMoney(s.taxable)) + ' · ' +
+          (same ? esc(T('gst.cgst')) + ' ' + esc(fmtMoney(s.cgst)) + ' + ' + esc(T('gst.sgst')) + ' ' + esc(fmtMoney(s.sgst))
+            : esc(T('gst.igst')) + ' ' + esc(fmtMoney(s.igst))) +
+          ' · ' + esc(T('gst.total')) + ': ' + esc(fmtMoney(s.total));
+      }
+      form.addEventListener('input', preview);
+      form.querySelector('select[name="receiptId"]').addEventListener('change', function (ev) {
+        var opt = ev.target.selectedOptions[0];
+        if (opt && opt.getAttribute('data-amount')) {
+          form.querySelector('input[name="amountRs"]').value = (Number(opt.getAttribute('data-amount')) / 100).toFixed(2);
+          form.querySelector('input[name="memberName"]').value = opt.getAttribute('data-member') || '';
+          preview();
+        }
+      });
+      el.querySelector('#gst-inv-cancel').addEventListener('click', render);
+      form.addEventListener('submit', async function (ev) {
+        ev.preventDefault();
+        var fd = new FormData(form);
+        var memberName = String(fd.get('memberName') || '').trim();
+        var amountPaise = Math.round((Number(fd.get('amountRs')) || 0) * 100);
+        var place = fd.get('placeOfSupply');
+        if (!memberName || !amountPaise || !place) { toast(T('gst.required')); return; }
+        var same = place === (settings.state || 'Maharashtra');
+        var split = splitTax(amountPaise, rate, same);
+        var data = {
+          memberName: memberName,
+          receiptId: fd.get('receiptId') || null,
+          description: String(fd.get('description') || '').trim(),
+          placeOfSupply: place,
+          isInterState: !same, // Store splits CGST+SGST vs IGST on this
+          branchCode: settings.branchCode || 'MAIN',
+          date: new Date().toISOString(),
+          taxRate: rate, sac: settings.sac || '',
+          taxable: split.taxable, cgst: split.cgst, sgst: split.sgst, igst: split.igst,
+          totalPaise: split.total,
+          // invoiceNo is assigned by Store from the per-branch + FY series.
+          invoiceNo: invoiceNumber(settings.branchCode || 'MAIN', new Date(), 0).replace('/0000', '/—')
+        };
+        try {
+          var created = await call('createInvoice', data);
+          toast(T('gst.saved'));
+          if (created) openInvoicePdf(created, settings);
+          render();
+        } catch (err) { toast(T('gst.storeMissing')); }
+      });
+      preview();
+    }
+
+    async function showCreditNoteForm(settings, invoices) {
+      var el = screenEl();
+      var invOpts = invoices.map(function (inv) {
+        return '<option value="' + esc(inv.id || inv.invoiceNo || '') + '" data-amount="' + (inv.totalPaise || inv.total || 0) + '" data-member="' + esc(inv.memberName || '') + '">' +
+          esc((inv.invoiceNo || '') + ' · ' + (inv.memberName || '') + ' · ' + fmtMoney(inv.totalPaise || inv.total || 0)) + '</option>';
+      }).join('');
+      el.innerHTML = '<div class="card"><h2>' + esc(T('gst.newCreditNote')) + '</h2>' +
+        '<p class="notice"><strong>' + esc(T('gst.draftNote')) + '</strong></p>' +
+        '<form id="gst-cn-form">' +
+        fieldRow(T('gst.invoiceNo'), '<select name="invoiceId">' + invOpts + '</select>') +
+        fieldRow(T('gst.member'), '<input name="memberName" required>') +
+        fieldRow(T('gst.amount'), '<input name="amountRs" type="number" min="0" step="0.01" required>') +
+        fieldRow(T('gst.creditReason'), '<select name="reason">' +
+          '<option value="cancel">' + esc(T('gst.creditCancel')) + '</option>' +
+          '<option value="refund">' + esc(T('gst.creditRefund')) + '</option>' +
+          '<option value="other">' + esc(T('gst.creditOther')) + '</option></select>') +
+        '<div class="toolbar"><button type="submit" class="btn primary">' + esc(T('gst.create')) + '</button> ' +
+        '<button type="button" class="btn" id="gst-cn-cancel">' + esc(T('gst.cancel')) + '</button></div>' +
+        '</form></div>';
+      var form = el.querySelector('#gst-cn-form');
+      form.querySelector('select[name="invoiceId"]').addEventListener('change', function (ev) {
+        var opt = ev.target.selectedOptions[0];
+        if (opt) {
+          form.querySelector('input[name="amountRs"]').value = (Number(opt.getAttribute('data-amount')) / 100).toFixed(2);
+          form.querySelector('input[name="memberName"]').value = opt.getAttribute('data-member') || '';
+        }
+      });
+      el.querySelector('#gst-cn-cancel').addEventListener('click', render);
+      form.addEventListener('submit', async function (ev) {
+        ev.preventDefault();
+        var fd = new FormData(form);
+        var memberName = String(fd.get('memberName') || '').trim();
+        var amountPaise = Math.round((Number(fd.get('amountRs')) || 0) * 100);
+        if (!memberName || !amountPaise) { toast(T('gst.required')); return; }
+        var rate = settings.taxRate != null ? settings.taxRate : 18;
+        var split = splitTax(amountPaise, rate, true);
+        try {
+          // Store.createCreditNote(gymId, invoiceId, data); the credit
+          // amount is amountPaise (the form's amount), not totalPaise.
+          await call('createCreditNote', fd.get('invoiceId'), {
+            amountPaise: amountPaise, memberName: memberName,
+            reason: fd.get('reason'), date: new Date().toISOString(),
+            branchCode: settings.branchCode || 'MAIN',
+            taxable: split.taxable, cgst: split.cgst, sgst: split.sgst, igst: 0,
+            totalPaise: split.total
+          });
+          toast(T('gst.saved'));
+          render();
+        } catch (err) { toast(T('gst.storeMissing')); }
+      });
+    }
+
+    window.GST = {
+      render: render, showInvoiceForm: showInvoiceForm, showCreditNoteForm: showCreditNoteForm,
+      splitTax: splitTax, invoiceNumber: invoiceNumber, creditNoteNumber: creditNoteNumber,
+      fyFor: fyFor, registerToCsv: registerToCsv, _pure: pure
+    };
+    window.Screens = window.Screens || {};
+    window.Screens.gst = function () { render(); };
+  }
+
+  if (typeof module !== 'undefined' && module.exports) {
+    module.exports = pure;
+  }
+})();

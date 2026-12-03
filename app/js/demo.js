@@ -1,0 +1,147 @@
+/* Utsah Gym Live App — Demo mode (logged-out "Try the demo")
+ * window.Demo: enter(), exit(), isActive(), sampleGym(), list(kind),
+ *   add(kind, rec), update(kind, id, patch), loadSample(gymId),
+ *   clearSample(gymId).
+ * Sample gym: "Power Fitness Gym" (no city), with sample members, plans,
+ * fees, attendance and enquiries. Clearly bannered in the UI
+ * (I18N 'demoBanner'): "Demo mode — sample data, nothing is saved."
+ * loadSample/clearSample go through Store when it exists (sample-flagged
+ * records only — real data is never touched); the in-memory lists below are
+ * the fallback until Store lands, and the live path in app.js.
+ */
+(function (global) {
+  'use strict';
+
+  var active = false;
+
+  function isoDaysFromNow(days) {
+    var d = new Date();
+    d.setDate(d.getDate() + days);
+    return d.toISOString();
+  }
+
+  function buildSample() {
+    // Sample shapes mirror the real DATA_MODEL.md shapes: member planId /
+    // planEnd (ms), status derived, payment receiptNo / createdAt (ms) /
+    // status, attendance checkInAt/checkOutAt (ms).
+    return {
+      gym: {
+        id: 'demo-gym', name: 'Power Fitness Gym', email: 'utsahgym@gmail.com',
+        closingTime: '22:00', expiringSoonDays: 7,
+        receiptFooter: 'Thank you! - Powered by Utsah Gym',
+        trialEndsAt: isoDaysFromNow(14), trialEnd: Date.now() + 14 * 86400000,
+        subscription: { plan: 'trial', status: 'trial' }, sample: true
+      },
+      members: [
+        { id: 'dm1', memberNo: 'UG1001', name: 'Amit Sharma', mobile: '9876500001', planId: 'dp1', planName: 'Monthly', batch: '6-7 AM', goal: 'Weight loss', joiningDate: Date.now() - 60 * 86400000, planEnd: Date.now() + 25 * 86400000, status: 'active', duePaise: 0, photoUrl: null },
+        { id: 'dm2', memberNo: 'UG1002', name: 'Priya Nair', mobile: '9876500002', planId: 'dp2', planName: 'Quarterly', batch: '7-8 AM', goal: 'Fitness', joiningDate: Date.now() - 40 * 86400000, planEnd: Date.now() + 5 * 86400000, status: 'expiring', duePaise: 50000, photoUrl: null },
+        { id: 'dm3', memberNo: 'UG1003', name: 'Rahul Verma', mobile: '9876500003', planId: 'dp1', planName: 'Monthly', batch: '6-7 PM', goal: 'Muscle gain', joiningDate: Date.now() - 90 * 86400000, planEnd: Date.now() - 4 * 86400000, status: 'expired', duePaise: 100000, photoUrl: null },
+        { id: 'dm4', memberNo: 'UG1004', name: 'Sneha Patil', mobile: '9876500004', planId: 'dp3', planName: 'Half Yearly', batch: '8-9 AM', goal: 'General Fitness', joiningDate: Date.now() - 20 * 86400000, planEnd: Date.now() + 160 * 86400000, status: 'active', duePaise: 0, photoUrl: null },
+        { id: 'dm5', memberNo: 'UG1005', name: 'Vikram Singh', mobile: '9876500005', planId: 'dp1', planName: 'Monthly', batch: '5-6 PM', goal: 'Strength', joiningDate: Date.now() - 10 * 86400000, planEnd: Date.now() + 3 * 86400000, status: 'frozen', duePaise: 0, photoUrl: null, frozen: true, freezeReason: 'Out of town', freezeTill: isoDaysFromNow(10) }
+      ],
+      plans: [
+        { id: 'dp1', name: 'Monthly', pricePaise: 100000, durationDays: 30 },
+        { id: 'dp2', name: 'Quarterly', pricePaise: 270000, durationDays: 90 },
+        { id: 'dp3', name: 'Half Yearly', pricePaise: 450000, durationDays: 180 },
+        { id: 'dp4', name: 'Yearly', pricePaise: 800000, durationDays: 365 }
+      ],
+      payments: [
+        { id: 'dpy1', receiptNo: 'UG-0001', createdAt: Date.now() - 2 * 3600000, memberId: 'dm1', memberName: 'Amit Sharma', memberNo: 'UG1001', planId: 'dp1', planName: 'Monthly', amountPaise: 100000, discountPaise: 0, paidPaise: 100000, duePaise: 0, mode: 'UPI', status: 'active' },
+        { id: 'dpy2', receiptNo: 'UG-0002', createdAt: Date.now() - 1 * 3600000, memberId: 'dm4', memberName: 'Sneha Patil', memberNo: 'UG1004', planId: 'dp3', planName: 'Half Yearly', amountPaise: 450000, discountPaise: 0, paidPaise: 450000, duePaise: 0, mode: 'Cash', status: 'active' }
+      ],
+      attendance: [
+        { id: 'da1', memberId: 'dm1', memberName: 'Amit Sharma', checkInAt: Date.now() - 2 * 3600000, checkOutAt: Date.now() - 1 * 3600000, source: 'manual' },
+        { id: 'da2', memberId: 'dm2', memberName: 'Priya Nair', checkInAt: Date.now() - 3600000, checkOutAt: null, source: 'manual' },
+        { id: 'da3', memberId: 'dm5', memberName: 'Vikram Singh', checkInAt: Date.now() - 1800000, checkOutAt: null, source: 'manual' }
+      ],
+      expenses: [
+        { id: 'de1', note: 'Cleaning', amountPaise: 50000, category: 'maintenance', date: Date.now(), mode: 'Cash' }
+      ],
+      enquiries: [
+        { id: 'deq1', name: 'Karan Joshi', mobile: '9876500010', goal: 'Weight loss', notes: 'Fees?', createdAt: Date.now(), followUpAt: Date.now(), status: 'New' }
+      ],
+      offers: [
+        { id: 'do1', title: 'Join now — first month 10% off', active: true }
+      ],
+      gallery: [],
+      trainers: [
+        { id: 'dt1', name: 'Ravi Kumar', speciality: 'Strength training', photoUrl: null }
+      ],
+      reviews: [
+        { id: 'dr1', name: 'Amit Sharma', text: 'Best gym, great trainers!', approved: true }
+      ],
+      timetable: [
+        { day: 'Monday', activity: 'Cardio + Strength', time: '6-7 AM' },
+        { day: 'Tuesday', activity: 'Yoga', time: '7-8 AM' },
+        { day: 'Wednesday', activity: 'CrossFit', time: '6-7 PM' },
+        { day: 'Thursday', activity: 'Zumba', time: '7-8 AM' },
+        { day: 'Friday', activity: 'Weight training', time: '6-7 PM' },
+        { day: 'Saturday', activity: 'Functional training', time: '8-9 AM' }
+      ]
+    };
+  }
+
+  var sample = buildSample();
+
+  function sampleGym() { return sample.gym; }
+  function list(kind) { return (sample[kind] || []).slice(); }
+  function add(kind, rec) {
+    if (!sample[kind]) sample[kind] = [];
+    var r = Object.assign({ sample: true }, rec || {});
+    sample[kind].push(r);
+    return r;
+  }
+  function update(kind, id, patch) {
+    var arr = sample[kind] || [];
+    var rec = arr.find(function (x) { return String(x.id) === String(id); });
+    if (rec) Object.assign(rec, patch || {});
+    return rec || null;
+  }
+  function remove(kind, id) {
+    sample[kind] = (sample[kind] || []).filter(function (x) { return String(x.id) !== String(id); });
+  }
+
+  /* loadSample(gymId)/clearSample(gymId) via Store when available.
+   * Store.loadSample is expected to write sample-flagged records only. */
+  function loadSample(gymId) {
+    if (global.Store && typeof global.Store.loadSample === 'function') {
+      return Promise.resolve(global.Store.loadSample(gymId));
+    }
+    sample = buildSample();
+    return Promise.resolve(sample);
+  }
+  function clearSample(gymId) {
+    if (global.Store && typeof global.Store.clearSample === 'function') {
+      return Promise.resolve(global.Store.clearSample(gymId));
+    }
+    sample = buildSample();
+    return Promise.resolve(true);
+  }
+
+  function enter() {
+    // Logged-out demo is ALWAYS in-memory sample data. Store.loadSample is
+    // for an owner demoing inside their own (empty) gym, never for the
+    // logged-out demo — a 'demo-gym' doc does not exist in Firestore.
+    active = true;
+    sample = buildSample();
+    if (global.App) global.App.setDemo(true);
+    if (global.App) {
+      global.App.renderBanners(sampleGym());
+      global.App.showScreen('home');
+    }
+  }
+  function exit() {
+    active = false;
+    sample = buildSample();
+    if (global.App) global.App.setDemo(false);
+    if (global.App) global.App.showScreen('login');
+  }
+
+  global.Demo = {
+    enter: enter, exit: exit,
+    isActive: function () { return active; },
+    sampleGym: sampleGym,
+    list: list, add: add, update: update, remove: remove,
+    loadSample: loadSample, clearSample: clearSample
+  };
+})(typeof window !== 'undefined' ? window : globalThis);

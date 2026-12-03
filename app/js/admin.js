@@ -1,0 +1,723 @@
+/* Utsah Gym — Super Admin panel (Worker C)
+ * window.Admin + registers window.Screens.admin
+ * PIN gate FIRST: Auth.verifyAdminPin(pin) AND Auth.isSuperAdmin() must
+ * both pass. The panel never shows gym data without the PIN.
+ * Store contract (Worker A, app/js/store.js): Store.listGyms(),
+ * Store.trialState(gymId), Store.getGymUsage(gymId), Store.setPlan(gymId, plan, billing),
+ * Store.extendTrial(gymId) — 7-day extension, ONE time only, and ONLY for
+ * gyms that actually used the trial (members added, fees collected);
+ * Store.setFeature(gymId, key, on), Store.getFeatures(gymId),
+ * Store.listActivity(filter), Store.requestSupportConsent(gymId).
+ * Announcements: Store.listAnnouncements / Store.saveAnnouncement /
+ * Store.deleteAnnouncement if Worker A provides them; otherwise a clearly
+ * marked local fallback (see Admin._announceStore) until Store adds them.
+ * Amounts in paise. Dates shown DD-MM-YYYY.
+ *
+ * THE 12 FEATURE SWITCHES — each switch gates that section's nav visibility:
+ *   memberApp, dietPlans, workoutPlans, fitnessReports, multiBranch,
+ *   gstInvoices, onlinePayments, autoWhatsapp, bookings, proShop,
+ *   whiteLabel, chainDashboard.
+ * INTEGRATION (done): app.js refreshNav() reads Admin.features' nav map
+ * and hides a nav item when Admin.featureEnabled(gymId, key) is false.
+ * featureEnabled returns the cached flag, and true (visible) until the
+ * flags load, so nothing hides by mistake before the data arrives.
+ * app.js loads the flags (Admin.loadFeatures) once the gym resolves.
+ * Only gstInvoices has a Phase 1 nav item today; the rest gate Phase 2
+ * screens when they arrive. (The localStorage announcement fallback is
+ * also gone — announcements are Firestore-backed now.)
+ */
+(function () {
+  'use strict';
+
+  var KEYS = {
+    mr: {
+      'admin.title': 'सुपर ॲडमिन',
+      'admin.subtitle': 'सगळ्या जिम, त्यांचे प्लॅन, ट्रायल आणि वापर — एकाच ठिकाणी.',
+      'admin.pinTitle': 'ॲडमिन पिन टाका',
+      'admin.pinNote': 'हा पॅनल फक्त सुपर ॲडमिनसाठी आहे. पिनशिवाय जिमची माहिती दिसणार नाही.',
+      'admin.pin': 'पिन',
+      'admin.unlock': 'उघडा',
+      'admin.wrongPin': 'चुकीचा पिन. पुन्हा प्रयत्न करा.',
+      'admin.notSuper': 'तुमच्याकडे सुपर ॲडमिनचा अधिकार नाही.',
+      'admin.authMissing': 'ॲडमिन लॉगिन अजून उपलब्ध नाही. कृपया थोड्या वेळाने पुन्हा प्रयत्न करा.',
+      'admin.gyms': 'सगळ्या जिम',
+      'admin.gym': 'जिम',
+      'admin.city': 'शहर',
+      'admin.plan': 'प्लॅन',
+      'admin.trialStart': 'ट्रायल सुरू',
+      'admin.trialEnd': 'ट्रायल संपते',
+      'admin.state': 'स्थिती',
+      'admin.daysLeft': 'उरलेले दिवस',
+      'admin.members': 'मेंबर',
+      'admin.fees': 'फी जमा',
+      'admin.lastActive': 'शेवटचं वापर',
+      'admin.stTrial': 'ट्रायल',
+      'admin.stActive': 'सक्रिय',
+      'admin.stGrace': 'सवलत कालावधी',
+      'admin.stReadonly': 'फक्त वाचायला',
+      'admin.setPlan': 'प्लॅन बदला',
+      'admin.billing': 'बिलिंग',
+      'admin.monthly': 'मासिक',
+      'admin.yearly': 'वार्षिक',
+      'admin.extendTrial': 'ट्रायल ७ दिवस वाढवा',
+      'admin.extendNote': 'फक्त एकदाच वाढवता येते — आणि फक्त ज्या जिमने ट्रायल खरंच वापरली आहे (मेंबर जोडले, फी घेतली).',
+      'admin.extendBlocked': 'ट्रायल वाढवता आली नाही: जिमने ट्रायलमध्ये मेंबर जोडले नाहीत किंवा फी घेतली नाही, किंवा वाढ आधीच वापरली आहे.',
+      'admin.extendDone': 'ट्रायल ७ दिवसांनी वाढवली.',
+      'admin.setReadonly': 'फक्त वाचायला करा',
+      'admin.removeReadonly': 'फक्त वाचायला काढा',
+      'admin.readonlyDone': 'बदल जतन झाला.',
+      'admin.planDone': 'प्लॅन बदलला.',
+      'admin.features': 'फीचर चालू / बंद',
+      'admin.featuresNote': 'हे फीचर बंद केलं की त्या जिमच्या ॲपमध्ये तो भाग दिसणार नाही.',
+      'admin.fMemberApp': 'मेंबर ॲप',
+      'admin.fDiet': 'आहार योजना',
+      'admin.fWorkout': 'व्यायाम योजना',
+      'admin.fReports': 'फिटनेस रिपोर्ट',
+      'admin.fBranch': 'अनेक शाखा',
+      'admin.fGst': 'जीएसटी इनव्हॉइस',
+      'admin.fPay': 'ऑनलाईन पेमेंट',
+      'admin.fWa': 'ऑटोमॅटिक व्हॉट्सॲप',
+      'admin.fBookings': 'बुकिंग',
+      'admin.fShop': 'प्रो शॉप',
+      'admin.fWhite': 'व्हाइट-लेबल',
+      'admin.fChain': 'चेन डॅशबोर्ड',
+      'admin.announce': 'घोषणा',
+      'admin.announceNote': 'घोषणा तीनही भाषांत लिहा. जिमच्या ॲपमध्ये ती बॅनर म्हणून दिसेल.',
+      'admin.announceText': 'घोषणेचा मजकूर',
+      'admin.announceAdd': 'घोषणा जोडा',
+      'admin.announceDel': 'काढा',
+      'admin.announceFallback': 'घोषणा अजून फक्त या ब्राउझरमध्ये जतन होतात — ॲपच्या माहितीत घोषणा जोडल्यावर त्या सगळ्या जिमना दिसतील.',
+      'admin.support': 'मदत — जिमची माहिती पहा',
+      'admin.consentYes': 'परवानगी आहे',
+      'admin.consentNo': 'परवानगी नाही',
+      'admin.requestConsent': 'परवानगी मागा',
+      'admin.consentRequested': 'परवानगी मागितली आहे — जिम मालकाने हो म्हटलं की माहिती पाहता येईल.',
+      'admin.consentDenied': 'या जिमच्या मालकाने माहिती पाहायची परवानगी दिलेली नाही. त्यांच्या परवानगीशिवाय माहिती उघडता येणार नाही.',
+      'admin.supportView': 'जिमची माहिती पहा',
+      'admin.activity': 'प्लॅटफॉर्मवरील हालचाली',
+      'admin.noGyms': 'अजून एकही जिम नाही.',
+      'admin.noActivity': 'अजून हालचाली नाहीत.',
+      'admin.storeMissing': 'ॲडमिनची माहिती अजून उपलब्ध नाही. कृपया थोड्या वेळाने पुन्हा प्रयत्न करा.',
+      'admin.saved': 'जतन झालं.',
+      'admin.back': 'मागे',
+      'admin.totalGyms': 'एकूण जिम',
+      'admin.totalMembers': 'एकूण मेंबर',
+      'admin.totalFees': 'एकूण फी जमा',
+      'admin.trialsEnding': 'ट्रायल संपत आलेली जिम'
+    },
+    hi: {
+      'admin.title': 'सुपर एडमिन',
+      'admin.subtitle': 'सभी जिम, उनके प्लान, ट्रायल और उपयोग — एक जगह।',
+      'admin.pinTitle': 'एडमिन पिन डालें',
+      'admin.pinNote': 'यह पैनल सिर्फ सुपर एडमिन के लिए है। पिन के बिना जिम की जानकारी नहीं दिखेगी।',
+      'admin.pin': 'पिन',
+      'admin.unlock': 'खोलें',
+      'admin.wrongPin': 'गलत पिन। फिर से कोशिश करें।',
+      'admin.notSuper': 'आपके पास सुपर एडमिन का अधिकार नहीं है।',
+      'admin.authMissing': 'एडमिन लॉगिन अभी उपलब्ध नहीं है। कृपया थोड़ी देर में फिर से कोशिश करें।',
+      'admin.gyms': 'सभी जिम',
+      'admin.gym': 'जिम',
+      'admin.city': 'शहर',
+      'admin.plan': 'प्लान',
+      'admin.trialStart': 'ट्रायल शुरू',
+      'admin.trialEnd': 'ट्रायल खत्म',
+      'admin.state': 'स्थिति',
+      'admin.daysLeft': 'बचे दिन',
+      'admin.members': 'मेंबर',
+      'admin.fees': 'फीस जमा',
+      'admin.lastActive': 'आखिरी उपयोग',
+      'admin.stTrial': 'ट्रायल',
+      'admin.stActive': 'सक्रिय',
+      'admin.stGrace': 'छूट अवधि',
+      'admin.stReadonly': 'सिर्फ पढ़ने के लिए',
+      'admin.setPlan': 'प्लान बदलें',
+      'admin.billing': 'बिलिंग',
+      'admin.monthly': 'मासिक',
+      'admin.yearly': 'वार्षिक',
+      'admin.extendTrial': 'ट्रायल ७ दिन बढ़ाएँ',
+      'admin.extendNote': 'सिर्फ एक बार बढ़ाया जा सकता है — और सिर्फ उस जिम के लिए जिसने ट्रायल सच में इस्तेमाल की है (मेंबर जोड़े, फीस ली)।',
+      'admin.extendBlocked': 'ट्रायल नहीं बढ़ाई जा सकी: जिम ने ट्रायल में मेंबर नहीं जोड़े या फीस नहीं ली, या बढ़ोतरी पहले ही इस्तेमाल हो चुकी है।',
+      'admin.extendDone': 'ट्रायल ७ दिन बढ़ाई गई।',
+      'admin.setReadonly': 'सिर्फ पढ़ने के लिए करें',
+      'admin.removeReadonly': 'सिर्फ पढ़ने के लिए हटाएँ',
+      'admin.readonlyDone': 'बदलाव सहेजा गया।',
+      'admin.planDone': 'प्लान बदला गया।',
+      'admin.features': 'फीचर चालू / बंद',
+      'admin.featuresNote': 'फीचर बंद करते ही उस जिम के ऐप में वह हिस्सा नहीं दिखेगा।',
+      'admin.fMemberApp': 'मेंबर ऐप',
+      'admin.fDiet': 'आहार योजना',
+      'admin.fWorkout': 'व्यायाम योजना',
+      'admin.fReports': 'फिटनेस रिपोर्ट',
+      'admin.fBranch': 'कई शाखाएँ',
+      'admin.fGst': 'जीएसटी इनवॉइस',
+      'admin.fPay': 'ऑनलाइन पेमेंट',
+      'admin.fWa': 'ऑटोमैटिक व्हाट्सएप',
+      'admin.fBookings': 'बुकिंग',
+      'admin.fShop': 'प्रो शॉप',
+      'admin.fWhite': 'व्हाइट-लेबल',
+      'admin.fChain': 'चेन डैशबोर्ड',
+      'admin.announce': 'घोषणाएँ',
+      'admin.announceNote': 'घोषणा तीनों भाषाओं में लिखें। जिम के ऐप में यह बैनर के रूप में दिखेगी।',
+      'admin.announceText': 'घोषणा का पाठ',
+      'admin.announceAdd': 'घोषणा जोड़ें',
+      'admin.announceDel': 'हटाएँ',
+      'admin.announceFallback': 'घोषणाएँ अभी सिर्फ इस ब्राउज़र में सहेजी जाती हैं — ऐप की जानकारी में घोषणा जुड़ते ही वे सभी जिम को दिखेंगी।',
+      'admin.support': 'मदद — जिम की जानकारी देखें',
+      'admin.consentYes': 'अनुमति है',
+      'admin.consentNo': 'अनुमति नहीं है',
+      'admin.requestConsent': 'अनुमति माँगें',
+      'admin.consentRequested': 'अनुमति माँगी गई है — जिम मालिक के हाँ कहते ही जानकारी देखी जा सकेगी।',
+      'admin.consentDenied': 'इस जिम के मालिक ने जानकारी देखने की अनुमति नहीं दी है। उनकी अनुमति के बिना जानकारी नहीं खोली जा सकती।',
+      'admin.supportView': 'जिम की जानकारी देखें',
+      'admin.activity': 'प्लेटफ़ॉर्म की गतिविधियाँ',
+      'admin.noGyms': 'अभी कोई जिम नहीं है।',
+      'admin.noActivity': 'अभी कोई गतिविधि नहीं है।',
+      'admin.storeMissing': 'एडमिन की जानकारी अभी उपलब्ध नहीं है। कृपया थोड़ी देर में फिर से कोशिश करें।',
+      'admin.saved': 'सहेजा गया।',
+      'admin.back': 'वापस',
+      'admin.totalGyms': 'कुल जिम',
+      'admin.totalMembers': 'कुल मेंबर',
+      'admin.totalFees': 'कुल फीस जमा',
+      'admin.trialsEnding': 'ट्रायल खत्म होने वाली जिम'
+    },
+    en: {
+      'admin.title': 'Super Admin',
+      'admin.subtitle': 'All gyms, their plans, trials and usage — in one place.',
+      'admin.pinTitle': 'Enter admin PIN',
+      'admin.pinNote': 'This panel is for Super Admin only. No gym data is shown without the PIN.',
+      'admin.pin': 'PIN',
+      'admin.unlock': 'Unlock',
+      'admin.wrongPin': 'Wrong PIN. Please try again.',
+      'admin.notSuper': 'You do not have Super Admin rights.',
+      'admin.authMissing': 'Admin login is not available yet. Please try again in a little while.',
+      'admin.gyms': 'All gyms',
+      'admin.gym': 'Gym',
+      'admin.city': 'City',
+      'admin.plan': 'Plan',
+      'admin.trialStart': 'Trial start',
+      'admin.trialEnd': 'Trial end',
+      'admin.state': 'State',
+      'admin.daysLeft': 'Days left',
+      'admin.members': 'Members',
+      'admin.fees': 'Fees collected',
+      'admin.lastActive': 'Last active',
+      'admin.stTrial': 'Trial',
+      'admin.stActive': 'Active',
+      'admin.stGrace': 'Grace',
+      'admin.stReadonly': 'Read-only',
+      'admin.setPlan': 'Change plan',
+      'admin.billing': 'Billing',
+      'admin.monthly': 'Monthly',
+      'admin.yearly': 'Yearly',
+      'admin.extendTrial': 'Extend trial 7 days',
+      'admin.extendNote': 'Only once — and only for a gym that actually used the trial (added members, collected fees).',
+      'admin.extendBlocked': 'Trial could not be extended: the gym added no members or collected no fees in the trial, or the extension was already used.',
+      'admin.extendDone': 'Trial extended by 7 days.',
+      'admin.setReadonly': 'Set read-only',
+      'admin.removeReadonly': 'Remove read-only',
+      'admin.readonlyDone': 'Change saved.',
+      'admin.planDone': 'Plan changed.',
+      'admin.features': 'Features on / off',
+      'admin.featuresNote': 'Turning a feature off hides that section in the gym app.',
+      'admin.fMemberApp': 'Member app',
+      'admin.fDiet': 'Diet plans',
+      'admin.fWorkout': 'Workout plans',
+      'admin.fReports': 'Fitness reports',
+      'admin.fBranch': 'Multi-branch',
+      'admin.fGst': 'GST invoices',
+      'admin.fPay': 'Online payments',
+      'admin.fWa': 'Automatic WhatsApp',
+      'admin.fBookings': 'Bookings',
+      'admin.fShop': 'Pro shop',
+      'admin.fWhite': 'White-label',
+      'admin.fChain': 'Chain dashboard',
+      'admin.announce': 'Announcements',
+      'admin.announceNote': 'Write the announcement in all three languages. It shows as a banner in the gym app.',
+      'admin.announceText': 'Announcement text',
+      'admin.announceAdd': 'Add announcement',
+      'admin.announceDel': 'Remove',
+      'admin.announceFallback': 'Announcements are saved only in this browser for now — once announcements are added to the Store, all gyms will see them.',
+      'admin.support': 'Support — view a gym’s data',
+      'admin.consentYes': 'Consent given',
+      'admin.consentNo': 'No consent',
+      'admin.requestConsent': 'Request consent',
+      'admin.consentRequested': 'Consent requested — the gym owner’s data can be viewed once they agree.',
+      'admin.consentDenied': 'This gym’s owner has not given consent to view their data. It cannot be opened without their consent.',
+      'admin.supportView': 'View gym data',
+      'admin.activity': 'Platform activity',
+      'admin.noGyms': 'No gyms yet.',
+      'admin.noActivity': 'No activity yet.',
+      'admin.storeMissing': 'Admin data is not available yet. Please try again in a little while.',
+      'admin.saved': 'Saved.',
+      'admin.back': 'Back',
+      'admin.totalGyms': 'Total gyms',
+      'admin.totalMembers': 'Total members',
+      'admin.totalFees': 'Total fees collected',
+      'admin.trialsEnding': 'Trials ending soon'
+    }
+  };
+
+  /* The 12 feature switches. `nav` names the shell section each one gates.
+   * NOTE: memberApp gates the Phase 2 member-facing app, NOT the core
+   * members screen — its nav name must not collide with a Phase 1 nav
+   * item, or the shell would hide the members screen when the switch is
+   * off. Only gstInvoices has a Phase 1 nav item today ('gst'). */
+  var FEATURES = [
+    { key: 'memberApp', label: 'admin.fMemberApp', nav: 'memberApp' },
+    { key: 'dietPlans', label: 'admin.fDiet', nav: 'diet' },
+    { key: 'workoutPlans', label: 'admin.fWorkout', nav: 'workouts' },
+    { key: 'fitnessReports', label: 'admin.fReports', nav: 'reports' },
+    { key: 'multiBranch', label: 'admin.fBranch', nav: 'branches' },
+    { key: 'gstInvoices', label: 'admin.fGst', nav: 'gst' },
+    { key: 'onlinePayments', label: 'admin.fPay', nav: 'payments' },
+    { key: 'autoWhatsapp', label: 'admin.fWa', nav: 'messages' },
+    { key: 'bookings', label: 'admin.fBookings', nav: 'bookings' },
+    { key: 'proShop', label: 'admin.fShop', nav: 'shop' },
+    { key: 'whiteLabel', label: 'admin.fWhite', nav: 'branding' },
+    { key: 'chainDashboard', label: 'admin.fChain', nav: 'chain' }
+  ];
+  var PLANS = ['starter', 'growth', 'pro'];
+
+  /* ---------- pure helpers (also exported for node tests) ---------- */
+  function esc(s) {
+    return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+    });
+  }
+  function fmtINR(paise) {
+    var n = Math.round((paise || 0) / 100);
+    return '₹' + n.toLocaleString('en-IN');
+  }
+  function fmtDate(d) {
+    if (!d) return '';
+    var dt = d instanceof Date ? d : new Date(d);
+    if (isNaN(dt.getTime())) return '';
+    var dd = String(dt.getDate()).padStart(2, '0');
+    var mm = String(dt.getMonth() + 1).padStart(2, '0');
+    return dd + '-' + mm + '-' + dt.getFullYear();
+  }
+  function fmtDateTime(d) {
+    if (!d) return '';
+    var dt = d instanceof Date ? d : new Date(d);
+    if (isNaN(dt.getTime())) return '';
+    var hh = String(dt.getHours()).padStart(2, '0');
+    var mi = String(dt.getMinutes()).padStart(2, '0');
+    return fmtDate(dt) + ' ' + hh + ':' + mi;
+  }
+  // Whole days left until end (inclusive of today). Past end => 0 or negative.
+  function daysLeft(endDate, now) {
+    if (!endDate) return null;
+    var end = new Date(endDate);
+    var ref = now ? new Date(now) : new Date();
+    if (isNaN(end.getTime())) return null;
+    var startOfRef = new Date(ref.getFullYear(), ref.getMonth(), ref.getDate());
+    var startOfEnd = new Date(end.getFullYear(), end.getMonth(), end.getDate());
+    return Math.round((startOfEnd - startOfRef) / 86400000);
+  }
+  // Derive the subscription state shown in THE RECORD.
+  function deriveState(trial, now) {
+    if (!trial) return 'trial';
+    if (trial.state) return trial.state; // Store.trialState is authoritative
+    if (trial.readOnly) return 'read-only';
+    if (trial.trialEnd) {
+      var left = daysLeft(trial.trialEnd, now);
+      if (left != null && left < 0) return 'read-only';
+      if (trial.plan && trial.plan !== 'trial') return 'active';
+      return 'trial';
+    }
+    return trial.plan ? 'active' : 'trial';
+  }
+  function trialUsed(usage) {
+    if (!usage) return false;
+    return (usage.membersAdded || usage.members || 0) > 0 ||
+      (usage.feesCollectedPaise || usage.feesCollected || 0) > 0;
+  }
+
+  var pure = {
+    esc: esc, fmtINR: fmtINR, fmtDate: fmtDate, fmtDateTime: fmtDateTime,
+    daysLeft: daysLeft, deriveState: deriveState, trialUsed: trialUsed,
+    features: FEATURES.map(function (f) { return f.key; })
+  };
+
+  /* ---------- browser wiring ---------- */
+  if (typeof window !== 'undefined') {
+    if (window.I18N && typeof window.I18N.add === 'function') window.I18N.add(KEYS);
+    var T = function (k) {
+      if (window.I18N && typeof window.I18N.t === 'function') return window.I18N.t(k);
+      return (KEYS.en && KEYS.en[k]) || k;
+    };
+    function storeFn(name) {
+      var s = window.Store;
+      if (!s || typeof s[name] !== 'function') return null;
+      return s[name].bind(s);
+    }
+    async function callStore(name) {
+      var fn = storeFn(name);
+      if (!fn) throw new Error('Store.' + name + ' unavailable');
+      var args = Array.prototype.slice.call(arguments, 1);
+      return await fn.apply(null, args);
+    }
+    function screenEl() { return document.getElementById('screen'); }
+    function toast(msg) {
+      if (window.App && typeof window.App.toast === 'function') window.App.toast(msg);
+      else alert(msg);
+    }
+
+    var unlocked = false; // in-memory only; PIN is asked again on reload
+    var featureCache = {}; // gymId -> {key: bool}; default true until loaded
+    var selectedGymId = null;
+
+    function featureEnabled(gymId, key) {
+      var flags = featureCache[gymId];
+      if (!flags) return true; // visible until flags load — never hide by mistake
+      if (flags[key] === undefined) return true;
+      return !!flags[key];
+    }
+    async function loadFeatures(gymId) {
+      try {
+        var flags = await callStore('getFeatures', gymId);
+        if (flags) { featureCache[gymId] = flags; return flags; }
+      } catch (e) { /* fall through to per-key reads */ }
+      var out = {};
+      for (var i = 0; i < FEATURES.length; i++) {
+        try {
+          var v = await callStore('getFeature', gymId, FEATURES[i].key);
+          out[FEATURES[i].key] = v !== false;
+        } catch (err) { out[FEATURES[i].key] = true; }
+      }
+      featureCache[gymId] = out;
+      return out;
+    }
+
+    /* Announcements — Firestore-backed (Store.list/save/deleteAnnouncement,
+     * top-level `announcements` collection). The earlier localStorage
+     * fallback was removed in integration: announcements are platform
+     * data and must live in Firestore so every gym owner sees them. If
+     * the Store functions are missing, the calls throw and the panel shows
+     * the store-missing note instead of silently going local. */
+    var announceStore = {
+      useFallback: function () { return false; },
+      list: async function () {
+        return (await callStore('listAnnouncements')) || [];
+      },
+      save: async function (a) {
+        return await callStore('saveAnnouncement', a);
+      },
+      remove: async function (id) {
+        return await callStore('deleteAnnouncement', id);
+      }
+    };
+
+    function stateLabel(st) {
+      return st === 'active' ? T('admin.stActive')
+        : st === 'grace' ? T('admin.stGrace')
+        : st === 'read-only' ? T('admin.stReadonly')
+        : T('admin.stTrial');
+    }
+
+    function renderPin() {
+      var el = screenEl();
+      if (!el) return;
+      el.innerHTML = '<div class="card"><h2>' + esc(T('admin.pinTitle')) + '</h2>' +
+        '<p class="muted">' + esc(T('admin.pinNote')) + '</p>' +
+        '<form id="admin-pin-form"><label class="field"><span>' + esc(T('admin.pin')) + '</span>' +
+        '<input name="pin" type="password" inputmode="numeric" autocomplete="off" required></label>' +
+        '<button type="submit" class="btn primary">' + esc(T('admin.unlock')) + '</button></form></div>';
+      el.querySelector('#admin-pin-form').addEventListener('submit', async function (ev) {
+        ev.preventDefault();
+        var pin = new FormData(ev.target).get('pin');
+        if (!window.Auth || typeof window.Auth.verifyAdminPin !== 'function' ||
+            typeof window.Auth.isSuperAdmin !== 'function') {
+          toast(T('admin.authMissing'));
+          return;
+        }
+        var okPin = await window.Auth.verifyAdminPin(String(pin || ''));
+        if (!okPin) { toast(T('admin.wrongPin')); return; }
+        var superOk = await window.Auth.isSuperAdmin();
+        if (!superOk) { toast(T('admin.notSuper')); return; }
+        unlocked = true;
+        render();
+      });
+    }
+
+    async function render() {
+      var el = screenEl();
+      if (!el) return;
+      if (!unlocked) { renderPin(); return; }
+      var gyms = [];
+      try {
+        var listFn = storeFn('listGyms') || storeFn('listAllGyms');
+        if (!listFn) throw new Error('Store.listGyms unavailable');
+        gyms = await listFn() || [];
+      } catch (e) {
+        el.innerHTML = '<div class="card"><h2>' + esc(T('admin.title')) + '</h2><p>' + esc(T('admin.storeMissing')) + '</p></div>';
+        return;
+      }
+      // Load trial state + usage for every gym (THE RECORD).
+      var rows = [];
+      var totals = { gyms: gyms.length, members: 0, feesPaise: 0, trialsEnding: 0 };
+      for (var gi = 0; gi < gyms.length; gi++) {
+        var g = gyms[gi];
+        var trial = null, usage = null;
+        try { trial = await callStore('trialState', g); } catch (e) { trial = null; }
+        try { usage = await callStore('getGymUsage', g.id); } catch (e) { usage = null; }
+        var trialEnd = (trial && (trial.trialEnd || trial.endDate)) || g.trialEnd || null;
+        var trialStart = (trial && (trial.trialStart || trial.startDate)) || g.trialStart || null;
+        var state = deriveState(trial || g, new Date());
+        var left = daysLeft(trialEnd, new Date());
+        var members = (usage && (usage.membersAdded != null ? usage.membersAdded : usage.members)) || 0;
+        var fees = (usage && (usage.feesCollectedPaise != null ? usage.feesCollectedPaise : usage.feesCollected)) || 0;
+        var lastActive = (usage && (usage.lastActive || usage.lastActiveAt)) || g.lastActive || null;
+        totals.members += members;
+        totals.feesPaise += fees;
+        if (state === 'trial' && left != null && left <= 3) totals.trialsEnding++;
+        rows.push({
+          gym: g, trial: trial, usage: usage, state: state, left: left,
+          trialStart: trialStart, trialEnd: trialEnd,
+          members: members, fees: fees, lastActive: lastActive
+        });
+      }
+      var announcements = [];
+      try { announcements = await announceStore.list(); } catch (e) { announcements = []; }
+      // Platform activity: listActivity is per-gym (Store takes gymId
+      // first — there is no platform-wide list), so aggregate the latest
+      // entries across gyms, newest first. A gym whose owner has not
+      // granted support consent contributes nothing (rules deny the read).
+      var activity = [];
+      for (var ai = 0; ai < gyms.length; ai++) {
+        try {
+          var ga = await callStore('listActivity', gyms[ai].id, { limit: 10 }) || [];
+          ga.forEach(function (a) { a.gymName = gyms[ai].name || gyms[ai].gymName || ''; activity.push(a); });
+        } catch (e) { /* no consent or no Store — skip this gym */ }
+      }
+      activity.sort(function (a, b) { return (b.createdAt || 0) - (a.createdAt || 0); });
+
+      var gymRows = rows.length ? rows.map(function (r) {
+        var g = r.gym;
+        // Plan + billing live on the gym doc (subscription.plan/billing,
+        // lowercase keys); trialState carries no plan. Display capitalised.
+        var sub = g.subscription || {};
+        var plan = sub.plan ? sub.plan.charAt(0).toUpperCase() + sub.plan.slice(1) : '—';
+        var billing = sub.billing || '';
+        return '<tr data-gym="' + esc(g.id || '') + '">' +
+          '<td><strong>' + esc(g.name || g.gymName || '') + '</strong></td>' +
+          '<td>' + esc(g.city || '—') + '</td>' +
+          '<td>' + esc(plan) + (billing ? ' · ' + esc(billing === 'yearly' ? T('admin.yearly') : T('admin.monthly')) : '') + '</td>' +
+          '<td>' + esc(fmtDate(r.trialStart)) + '</td>' +
+          '<td>' + esc(fmtDate(r.trialEnd)) + '</td>' +
+          '<td>' + esc(stateLabel(r.state)) + '</td>' +
+          '<td>' + (r.left == null ? '—' : r.left) + '</td>' +
+          '<td>' + r.members + '</td>' +
+          '<td>' + esc(fmtINR(r.fees)) + '</td>' +
+          '<td>' + esc(fmtDateTime(r.lastActive)) + '</td>' +
+          '<td><button class="btn small" data-manage="' + esc(g.id || '') + '">' + esc(T('admin.setPlan')) + '</button></td></tr>';
+      }).join('') : '<tr><td colspan="11">' + esc(T('admin.noGyms')) + '</td></tr>';
+
+      var announceHtml = announcements.length ? announcements.map(function (a) {
+        var lang = (window.I18N && typeof window.I18N.getLang === 'function') ? window.I18N.getLang() : 'mr';
+        var text = (a.text && (a.text[lang] || a.text.mr || a.text.en)) || a.text || '';
+        return '<div class="list-row"><div>' + esc(text) + '<br><span class="muted">' + esc(fmtDate(a.createdAt)) + '</span></div>' +
+          '<div class="row-actions"><button class="btn small" data-ann-del="' + esc(a.id || '') + '">' + esc(T('admin.announceDel')) + '</button></div></div>';
+      }).join('') : '<p class="muted">—</p>';
+
+      var actHtml = activity.length ? activity.slice(0, 50).map(function (a) {
+        // Activity rows carry section/action/details/createdAt (Store
+        // writeLog), not text/type/at.
+        return '<div class="list-row"><div>' + esc(a.details || ((a.section || '') + ' — ' + (a.action || ''))) + '<br><span class="muted">' +
+          esc(fmtDateTime(a.createdAt)) + (a.gymName ? ' · ' + esc(a.gymName) : '') + '</span></div></div>';
+      }).join('') : '<p class="muted">' + esc(T('admin.noActivity')) + '</p>';
+
+      el.innerHTML =
+        '<div class="card"><h2>' + esc(T('admin.title')) + '</h2><p class="muted">' + esc(T('admin.subtitle')) + '</p>' +
+        '<div class="stat-row"><span>' + esc(T('admin.totalGyms')) + '</span><span>' + totals.gyms + '</span></div>' +
+        '<div class="stat-row"><span>' + esc(T('admin.totalMembers')) + '</span><span>' + totals.members + '</span></div>' +
+        '<div class="stat-row"><span>' + esc(T('admin.totalFees')) + '</span><span>' + esc(fmtINR(totals.feesPaise)) + '</span></div>' +
+        '<div class="stat-row"><span>' + esc(T('admin.trialsEnding')) + '</span><span>' + totals.trialsEnding + '</span></div></div>' +
+
+        '<div class="card"><h3>' + esc(T('admin.gyms')) + '</h3><div class="table-wrap"><table class="data-table">' +
+        '<thead><tr><th>' + esc(T('admin.gym')) + '</th><th>' + esc(T('admin.city')) + '</th><th>' + esc(T('admin.plan')) + '</th>' +
+        '<th>' + esc(T('admin.trialStart')) + '</th><th>' + esc(T('admin.trialEnd')) + '</th><th>' + esc(T('admin.state')) + '</th>' +
+        '<th>' + esc(T('admin.daysLeft')) + '</th><th>' + esc(T('admin.members')) + '</th><th>' + esc(T('admin.fees')) + '</th>' +
+        '<th>' + esc(T('admin.lastActive')) + '</th><th></th></tr></thead><tbody>' + gymRows + '</tbody></table></div></div>' +
+
+        '<div id="admin-manage"></div>' +
+
+        '<div class="card"><h3>' + esc(T('admin.announce')) + '</h3><p class="muted">' + esc(T('admin.announceNote')) + '</p>' +
+        '<div class="list">' + announceHtml + '</div>' +
+        '<form id="admin-ann-form">' +
+        '<label class="field"><span>मराठी</span><textarea name="mr" required></textarea></label>' +
+        '<label class="field"><span>हिन्दी</span><textarea name="hi" required></textarea></label>' +
+        '<label class="field"><span>English</span><textarea name="en" required></textarea></label>' +
+        '<button type="submit" class="btn primary">' + esc(T('admin.announceAdd')) + '</button></form></div>' +
+
+        '<div class="card"><h3>' + esc(T('admin.support')) + '</h3>' +
+        rows.map(function (r) {
+          var g = r.gym;
+          var consent = g.supportConsent === true;
+          return '<div class="list-row"><div><strong>' + esc(g.name || g.gymName || '') + '</strong><br>' +
+            '<span class="muted">' + esc(consent ? T('admin.consentYes') : T('admin.consentNo')) + '</span></div>' +
+            '<div class="row-actions">' +
+            (consent
+              ? '<button class="btn small" data-support="' + esc(g.id || '') + '">' + esc(T('admin.supportView')) + '</button>'
+              : '<button class="btn small" data-consent="' + esc(g.id || '') + '">' + esc(T('admin.requestConsent')) + '</button>') +
+            '</div></div>';
+        }).join('') + '<div id="admin-support-view"></div></div>' +
+
+        '<div class="card"><h3>' + esc(T('admin.activity')) + '</h3><div class="list">' + actHtml + '</div></div>';
+
+      el.querySelectorAll('[data-manage]').forEach(function (b) {
+        b.addEventListener('click', function () { showManage(b.getAttribute('data-manage'), rows); });
+      });
+      el.querySelectorAll('[data-ann-del]').forEach(function (b) {
+        b.addEventListener('click', async function () {
+          await announceStore.remove(b.getAttribute('data-ann-del'));
+          render();
+        });
+      });
+      el.querySelector('#admin-ann-form').addEventListener('submit', async function (ev) {
+        ev.preventDefault();
+        var fd = new FormData(ev.target);
+        await announceStore.save({
+          text: { mr: String(fd.get('mr') || '').trim(), hi: String(fd.get('hi') || '').trim(), en: String(fd.get('en') || '').trim() },
+          createdAt: new Date().toISOString()
+        });
+        toast(T('admin.saved'));
+        render();
+      });
+      el.querySelectorAll('[data-consent]').forEach(function (b) {
+        b.addEventListener('click', async function () {
+          var id = b.getAttribute('data-consent');
+          try { await callStore('requestSupportConsent', id); } catch (e) { /* note shown anyway */ }
+          toast(T('admin.consentRequested'));
+        });
+      });
+      el.querySelectorAll('[data-support]').forEach(function (b) {
+        b.addEventListener('click', function () { showSupportView(b.getAttribute('data-support'), rows); });
+      });
+    }
+
+    async function showManage(gymId, rows) {
+      var host = document.getElementById('admin-manage');
+      if (!host) return;
+      var row = rows.find(function (r) { return String(r.gym.id) === String(gymId); });
+      if (!row) return;
+      var g = row.gym;
+      var flags = await loadFeatures(gymId);
+      var plan = (g.subscription && g.subscription.plan) || 'starter';
+      var billing = (g.subscription && g.subscription.billing) || 'monthly';
+      var isReadonly = row.state === 'read-only';
+
+      // PLANS are lowercase keys (Store.setPlan validates them); the label
+      // is capitalised for display. (The original 'Starter'/'Growth'/'Pro'
+      // values were rejected by setPlan with UNKNOWN_PLAN.)
+      var planOpts = PLANS.map(function (p) {
+        var label = p.charAt(0).toUpperCase() + p.slice(1);
+        return '<option value="' + p + '"' + (p === plan ? ' selected' : '') + '>' + label + '</option>';
+      }).join('');
+      var featHtml = FEATURES.map(function (f) {
+        return '<label class="field check"><input type="checkbox" data-feature="' + f.key + '"' +
+          (flags[f.key] !== false ? ' checked' : '') + '> ' + esc(T(f.label)) + '</label>';
+      }).join('');
+
+      host.innerHTML = '<div class="card"><h3>' + esc(g.name || g.gymName || '') + ' — ' + esc(g.city || '') + '</h3>' +
+        '<form id="admin-plan-form"><div class="toolbar">' +
+        '<label>' + esc(T('admin.plan')) + ' <select name="plan">' + planOpts + '</select></label>' +
+        '<label>' + esc(T('admin.billing')) + ' <select name="billing">' +
+        '<option value="monthly"' + (billing === 'monthly' ? ' selected' : '') + '>' + esc(T('admin.monthly')) + '</option>' +
+        '<option value="yearly"' + (billing === 'yearly' ? ' selected' : '') + '>' + esc(T('admin.yearly')) + '</option></select></label>' +
+        '<button type="submit" class="btn primary">' + esc(T('admin.setPlan')) + '</button></div></form>' +
+        '<p class="muted">' + esc(T('admin.extendNote')) + '</p>' +
+        '<div class="toolbar"><button class="btn" id="admin-extend">' + esc(T('admin.extendTrial')) + '</button> ' +
+        '<button class="btn" id="admin-readonly">' + esc(isReadonly ? T('admin.removeReadonly') : T('admin.setReadonly')) + '</button></div>' +
+        '<h4>' + esc(T('admin.features')) + '</h4><p class="muted">' + esc(T('admin.featuresNote')) + '</p>' +
+        '<div class="feature-grid">' + featHtml + '</div></div>';
+
+      host.querySelector('#admin-plan-form').addEventListener('submit', async function (ev) {
+        ev.preventDefault();
+        var fd = new FormData(ev.target);
+        try {
+          await callStore('setPlan', gymId, fd.get('plan'), fd.get('billing'));
+          toast(T('admin.planDone'));
+          render();
+        } catch (err) { toast(T('admin.storeMissing')); }
+      });
+      host.querySelector('#admin-extend').addEventListener('click', async function () {
+        try {
+          await callStore('extendTrial', gymId);
+          toast(T('admin.extendDone'));
+          render();
+        } catch (err) {
+          // Surface the usage-gate error honestly — do not pretend it worked.
+          toast(T('admin.extendBlocked'));
+        }
+      });
+      host.querySelector('#admin-readonly').addEventListener('click', async function () {
+        var fn = storeFn('setReadOnly') || storeFn('setGymReadOnly');
+        if (!fn) { toast(T('admin.storeMissing')); return; }
+        try {
+          await fn(gymId, !isReadonly);
+          toast(T('admin.readonlyDone'));
+          render();
+        } catch (err) { toast(T('admin.storeMissing')); }
+      });
+      host.querySelectorAll('[data-feature]').forEach(function (cb) {
+        cb.addEventListener('change', async function () {
+          var key = cb.getAttribute('data-feature');
+          try {
+            await callStore('setFeature', gymId, key, cb.checked);
+            featureCache[gymId] = featureCache[gymId] || {};
+            featureCache[gymId][key] = cb.checked;
+          } catch (err) {
+            cb.checked = !cb.checked;
+            toast(T('admin.storeMissing'));
+          }
+        });
+      });
+      host.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+
+    async function showSupportView(gymId, rows) {
+      var host = document.getElementById('admin-support-view');
+      if (!host) return;
+      var row = rows.find(function (r) { return String(r.gym.id) === String(gymId); });
+      if (!row) return;
+      var g = row.gym;
+      if (g.supportConsent !== true) {
+        host.innerHTML = '<p class="notice">' + esc(T('admin.consentDenied')) + '</p>';
+        return;
+      }
+      // Consent given — but the Firestore rules enforce this too; the data
+      // call below will fail closed if consent was withdrawn.
+      var data = null;
+      try {
+        var fn = storeFn('getGymData') || storeFn('getGymSupportData');
+        if (!fn) throw new Error('Store.getGymData unavailable');
+        data = await fn(gymId);
+      } catch (e) {
+        host.innerHTML = '<p class="notice">' + esc(T('admin.storeMissing')) + '</p>';
+        return;
+      }
+      var u = row.usage || {};
+      host.innerHTML = '<div class="card"><h4>' + esc(g.name || g.gymName || '') + ' — ' + esc(T('admin.supportView')) + '</h4>' +
+        '<div class="stat-row"><span>' + esc(T('admin.plan')) + '</span><span>' + esc((g.subscription && g.subscription.plan) ? g.subscription.plan.charAt(0).toUpperCase() + g.subscription.plan.slice(1) : '—') + '</span></div>' +
+        '<div class="stat-row"><span>' + esc(T('admin.state')) + '</span><span>' + esc(stateLabel(row.state)) + '</span></div>' +
+        '<div class="stat-row"><span>' + esc(T('admin.members')) + '</span><span>' + row.members + '</span></div>' +
+        '<div class="stat-row"><span>' + esc(T('admin.fees')) + '</span><span>' + esc(fmtINR(row.fees)) + '</span></div>' +
+        '<div class="stat-row"><span>' + esc(T('admin.lastActive')) + '</span><span>' + esc(fmtDateTime(row.lastActive)) + '</span></div>' +
+        (data && data.summary ? '<p>' + esc(data.summary) + '</p>' : '') +
+        '<p class="muted">' + esc(T('admin.consentYes')) + '</p></div>';
+    }
+
+    window.Admin = {
+      render: render, showManage: showManage, showSupportView: showSupportView,
+      featureEnabled: featureEnabled, loadFeatures: loadFeatures,
+      features: FEATURES, _pure: pure, _announceStore: announceStore
+    };
+    window.Screens = window.Screens || {};
+    window.Screens.admin = function () { render(); };
+  }
+
+  if (typeof module !== 'undefined' && module.exports) {
+    module.exports = pure;
+  }
+})();

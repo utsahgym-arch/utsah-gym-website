@@ -1,0 +1,383 @@
+/* Utsah Gym Live App — i18n
+ * window.I18N: t(key), setLang('mr'|'hi'|'en'), add(dict), fmtINR(paise), fmtDate(d), nextReceiptNo(list)
+ * Default language: Marathi ('mr'). Persisted under localStorage key 'utsah-gym-lang'.
+ * Rule: no user-facing strings are hard-coded in JS/HTML — everything goes through t().
+ * Exception: language names, brand "Utsah Gym", URLs and receipt codes (UG-0001) stay as-is.
+ * Marathi/Hindi strings use natural everyday language; English loanwords are in
+ * Devanagari (जिम, ॲप, मेंबर, फी, डेमो, ट्रायल). No Latin script inside Marathi/Hindi
+ * sentences except brand text and URLs.
+ */
+(function (global) {
+  'use strict';
+
+  var DICT = {
+    appName: { mr: 'उत्साह जिम', hi: 'उत्साह जिम', en: 'Utsah Gym' },
+    tagline: { mr: 'जिम व्यवस्थापन, सोप्या पद्धतीने', hi: 'जिम प्रबंधन, आसान तरीके से', en: 'Gym management, the simple way' },
+    loading: { mr: 'लोड होत आहे…', hi: 'लोड हो रहा है…', en: 'Loading…' },
+    save: { mr: 'जतन करा', hi: 'सहेजें', en: 'Save' },
+    cancel: { mr: 'रद्द करा', hi: 'रद्द करें', en: 'Cancel' },
+    back: { mr: 'मागे', hi: 'वापस', en: 'Back' },
+    search: { mr: 'शोधा', hi: 'खोजें', en: 'Search' },
+    add: { mr: 'जोडा', hi: 'जोड़ें', en: 'Add' },
+    edit: { mr: 'बदला', hi: 'बदलें', en: 'Edit' },
+    delete: { mr: 'काढा', hi: 'हटाएं', en: 'Delete' },
+    close: { mr: 'बंद करा', hi: 'बंद करें', en: 'Close' },
+    yes: { mr: 'होय', hi: 'हाँ', en: 'Yes' },
+    no: { mr: 'नाही', hi: 'नहीं', en: 'No' },
+    all: { mr: 'सगळे', hi: 'सभी', en: 'All' },
+    today: { mr: 'आज', hi: 'आज', en: 'Today' },
+    thisMonth: { mr: 'हा महिना', hi: 'यह महीना', en: 'This month' },
+    view: { mr: 'पहा', hi: 'देखें', en: 'View' },
+    download: { mr: 'डाउनलोड करा', hi: 'डाउनलोड करें', en: 'Download' },
+    share: { mr: 'पाठवा', hi: 'भेजें', en: 'Share' },
+    name: { mr: 'नाव', hi: 'नाम', en: 'Name' },
+    mobile: { mr: 'मोबाईल', hi: 'मोबाइल', en: 'Mobile' },
+    plan: { mr: 'प्लॅन', hi: 'प्लान', en: 'Plan' },
+    status: { mr: 'स्थिती', hi: 'स्थिति', en: 'Status' },
+    amount: { mr: 'रक्कम', hi: 'रकम', en: 'Amount' },
+    date: { mr: 'तारीख', hi: 'तारीख', en: 'Date' },
+    time: { mr: 'वेळ', hi: 'समय', en: 'Time' },
+    notes: { mr: 'नोंद', hi: 'नोट', en: 'Notes' },
+    goal: { mr: 'ध्येय', hi: 'लक्ष्य', en: 'Goal' },
+    message: { mr: 'संदेश', hi: 'संदेश', en: 'Message' },
+    photo: { mr: 'फोटो', hi: 'फोटो', en: 'Photo' },
+    uploadPhoto: { mr: 'फोटो अपलोड करा', hi: 'फोटो अपलोड करें', en: 'Upload photo' },
+    removePhoto: { mr: 'फोटो काढा', hi: 'फोटो हटाएं', en: 'Remove photo' },
+    required: { mr: 'आवश्यक', hi: 'जरूरी', en: 'Required' },
+    optional: { mr: 'ऐच्छिक', hi: 'वैकल्पिक', en: 'Optional' },
+    success: { mr: 'झालं!', hi: 'हो गया!', en: 'Done!' },
+    error: { mr: 'काहीतरी चुकलं. पुन्हा प्रयत्न करा.', hi: 'कुछ गलत हुआ। फिर से कोशिश करें।', en: 'Something went wrong. Please try again.' },
+    confirm: { mr: 'खात्री आहे का?', hi: 'क्या आप निश्चित हैं?', en: 'Are you sure?' },
+    fillRequired: { mr: 'कृपया आवश्यक माहिती भरा.', hi: 'कृपया जरूरी जानकारी भरें।', en: 'Please fill in the required fields.' },
+    noData: { mr: 'अजून माहिती नाही.', hi: 'अभी कोई जानकारी नहीं है।', en: 'No data yet.' },
+    retry: { mr: 'पुन्हा प्रयत्न करा', hi: 'फिर से कोशिश करें', en: 'Try again' },
+    storeNotReady: { mr: 'डेटा अजून तयार होत आहे. थोड्या वेळाने पुन्हा प्रयत्न करा.', hi: 'डेटा अभी तैयार हो रहा है। थोड़ी देर में फिर कोशिश करें।', en: 'Data is still loading. Please try again in a moment.' },
+    // Navigation
+    navHome: { mr: 'होम', hi: 'होम', en: 'Home' },
+    navMembers: { mr: 'मेंबर', hi: 'मेंबर', en: 'Members' },
+    navFees: { mr: 'फी', hi: 'फीस', en: 'Fees' },
+    navAttendance: { mr: 'हजेरी', hi: 'हाज़िरी', en: 'Attendance' },
+    navMoney: { mr: 'पैसे', hi: 'पैसे', en: 'Money' },
+    navWebsite: { mr: 'वेबसाइट', hi: 'वेबसाइट', en: 'Website' },
+    navSettings: { mr: 'सेटिंग्ज', hi: 'सेटिंग्स', en: 'Settings' },
+    navCrm: { mr: 'सीआरएम', hi: 'सीआरएम', en: 'CRM' },
+    navGst: { mr: 'जीएसटी', hi: 'जीएसटी', en: 'GST' },
+    navAdmin: { mr: 'ॲडमिन', hi: 'एडमिन', en: 'Admin' },
+    // Login
+    loginTitle: { mr: 'जिम मालक लॉगिन', hi: 'जिम मालिक लॉगिन', en: 'Gym owner login' },
+    loginSubtitle: { mr: 'तुमच्या जिमचं ॲप उघडण्यासाठी लॉगिन करा.', hi: 'अपने जिम का ऐप खोलने के लिए लॉगिन करें।', en: 'Log in to open your gym app.' },
+    email: { mr: 'ईमेल', hi: 'ईमेल', en: 'Email' },
+    password: { mr: 'पासवर्ड', hi: 'पासवर्ड', en: 'Password' },
+    signIn: { mr: 'लॉगिन करा', hi: 'लॉगिन करें', en: 'Log in' },
+    signOut: { mr: 'लॉगआउट करा', hi: 'लॉगआउट करें', en: 'Log out' },
+    tryDemo: { mr: 'डेमो बघा', hi: 'डेमो देखें', en: 'Try the demo' },
+    demoNote: { mr: 'लॉगिन न करताही डेमो बघता येतो. डेमोमधील माहिती नमुना आहे, ती जतन होत नाही.', hi: 'बिना लॉगिन के भी डेमो देख सकते हैं। डेमो की जानकारी नमूना है, वह सहेजी नहीं जाती।', en: 'You can try the demo without logging in. Demo data is sample data and is not saved.' },
+    invalidCreds: { mr: 'ईमेल किंवा पासवर्ड चुकीचा आहे.', hi: 'ईमेल या पासवर्ड गलत है।', en: 'Email or password is incorrect.' },
+    // Demo banner
+    demoBanner: { mr: 'डेमो मोड — नमुना माहिती आहे, काहीही जतन होत नाही.', hi: 'डेमो मोड — नमूना जानकारी है, कुछ भी सहेजा नहीं जाता।', en: 'Demo mode — sample data, nothing is saved.' },
+    exitDemo: { mr: 'डेमोमधून बाहेर पडा', hi: 'डेमो से बाहर निकलें', en: 'Exit demo' },
+    loadDemo: { mr: 'नमुना माहिती भरा', hi: 'नमूना जानकारी भरें', en: 'Load sample data' },
+    clearDemo: { mr: 'नमुना माहिती काढा', hi: 'नमूना जानकारी हटाएं', en: 'Clear sample data' },
+    // Read-only / trial
+    readOnlyBanner: { mr: 'ट्रायल संपली आहे. फी घेणं बंद आहे. पैसे भरण्यासाठी प्लॅन निवडा.', hi: 'ट्रायल खत्म हो गई है। फीस लेना बंद है। भुगतान के लिए प्लान चुनें।', en: 'Trial has ended. Fee collection is blocked. Choose a plan to pay and continue.' },
+    trialEnds: { mr: 'ट्रायल संपते', hi: 'ट्रायल खत्म होती है', en: 'Trial ends' },
+    trialDaysLeft: { mr: 'ट्रायलचे दिवस शिल्लक', hi: 'ट्रायल के दिन बाकी', en: 'Trial days left' },
+    // Home
+    homeTitle: { mr: 'आजचं चित्र', hi: 'आज की झलक', en: "Today at a glance" },
+    welcomeGym: { mr: 'नमस्कार', hi: 'नमस्कार', en: 'Welcome' },
+    quickActions: { mr: 'जलद कामं', hi: 'त्वरित काम', en: 'Quick actions' },
+    qaCheckIn: { mr: 'हजेरी', hi: 'हाज़िरी', en: 'Check-in' },
+    qaCollect: { mr: 'फी घ्या', hi: 'फीस लें', en: 'Collect fee' },
+    qaRenew: { mr: 'प्लॅन वाढवा', hi: 'प्लान बढ़ाएं', en: 'Renew plan' },
+    qaAddMember: { mr: 'मेंबर जोडा', hi: 'मेंबर जोड़ें', en: 'Add member' },
+    todaysMoney: { mr: 'आजचे पैसे', hi: 'आज के पैसे', en: "Today's money" },
+    collectedToday: { mr: 'आज जमा', hi: 'आज जमा', en: 'Collected today' },
+    duesTotal: { mr: 'एकूण बाकी फी', hi: 'कुल बाकी फीस', en: 'Total dues' },
+    insideNow: { mr: 'आत आहेत', hi: 'अंदर हैं', en: 'Inside now' },
+    expiringWeek: { mr: 'या आठवड्यात संपणारे प्लॅन', hi: 'इस हफ्ते खत्म होने वाले प्लान', en: 'Plans expiring this week' },
+    enquiriesToday: { mr: 'आजच्या चौकशा', hi: 'आज की पूछताछ', en: "Today's enquiries" },
+    totalMembers: { mr: 'एकूण मेंबर', hi: 'कुल मेंबर', en: 'Total members' },
+    activeMembers: { mr: 'सक्रिय मेंबर', hi: 'सक्रिय मेंबर', en: 'Active members' },
+    attendanceToday: { mr: 'आजची हजेरी', hi: 'आज की हाज़िरी', en: "Today's attendance" },
+    setupChecklist: { mr: 'सुरुवातीची यादी', hi: 'शुरुआत की सूची', en: 'Setup checklist' },
+    setupProfile: { mr: 'जिमची माहिती भरा', hi: 'जिम की जानकारी भरें', en: 'Fill in your gym profile' },
+    setupPlans: { mr: 'प्लॅन आणि किंमत ठरवा', hi: 'प्लान और कीमत तय करें', en: 'Set your plans and prices' },
+    setupLogo: { mr: 'जिमचा लोगो लावा', hi: 'जिम का लोगो लगाएं', en: 'Add your gym logo' },
+    setupReceipt: { mr: 'पावतीची रचना ठरवा', hi: 'रसीद का डिज़ाइन तय करें', en: 'Set up your receipt design' },
+    setupDone: { mr: 'पूर्ण', hi: 'पूर्ण', en: 'Done' },
+    // Members
+    membersTitle: { mr: 'मेंबर', hi: 'मेंबर', en: 'Members' },
+    searchMembers: { mr: 'नाव, मोबाईल किंवा मेंबर क्रमांक शोधा', hi: 'नाम, मोबाइल या मेंबर नंबर खोजें', en: 'Search by name, mobile or member number' },
+    filterAll: { mr: 'सगळे', hi: 'सभी', en: 'All' },
+    filterActive: { mr: 'सक्रिय', hi: 'सक्रिय', en: 'Active' },
+    filterDue: { mr: 'फी बाकी', hi: 'फीस बाकी', en: 'Due' },
+    filterExpired: { mr: 'संपलेले', hi: 'खत्म', en: 'Expired' },
+    filterExpiring: { mr: 'संपत आलेले', hi: 'खत्म होने वाले', en: 'Expiring' },
+    filterFrozen: { mr: 'थांबवलेले', hi: 'रोके हुए', en: 'Frozen' },
+    addMember: { mr: 'मेंबर जोडा', hi: 'मेंबर जोड़ें', en: 'Add member' },
+    memberNo: { mr: 'मेंबर क्रमांक', hi: 'मेंबर नंबर', en: 'Member number' },
+    joinDate: { mr: 'जॉईन तारीख', hi: 'जॉइन तारीख', en: 'Join date' },
+    validTill: { mr: 'वैध पर्यंत', hi: 'वैधता', en: 'Valid till' },
+    batch: { mr: 'बॅच', hi: 'बैच', en: 'Batch' },
+    feeStatus: { mr: 'फी स्थिती', hi: 'फीस स्थिति', en: 'Fee status' },
+    frozen: { mr: 'थांबवलेला', hi: 'रोका हुआ', en: 'Frozen' },
+    freeze: { mr: 'थांबवा', hi: 'रोकें', en: 'Freeze' },
+    unfreeze: { mr: 'पुन्हा सुरू करा', hi: 'फिर से शुरू करें', en: 'Unfreeze' },
+    renew: { mr: 'प्लॅन वाढवा', hi: 'प्लान बढ़ाएं', en: 'Renew' },
+    profile: { mr: 'प्रोफाईल', hi: 'प्रोफ़ाइल', en: 'Profile' },
+    idCard: { mr: 'ओळखपत्र', hi: 'पहचान पत्र', en: 'ID card' },
+    idCardTitle: { mr: 'मेंबर ओळखपत्र', hi: 'मेंबर पहचान पत्र', en: 'Member ID card' },
+    memberId: { mr: 'मेंबर आयडी', hi: 'मेंबर आईडी', en: 'Member ID' },
+    noMembers: { mr: 'अजून एकही मेंबर नाही. पहिला मेंबर जोडा.', hi: 'अभी कोई मेंबर नहीं है। पहला मेंबर जोड़ें।', en: 'No members yet. Add your first member.' },
+    freezeReason: { mr: 'थांबवण्याचं कारण', hi: 'रोकने का कारण', en: 'Reason for freezing' },
+    frozenTill: { mr: 'थांबवलेलं पर्यंत', hi: 'रोका हुआ, कब तक', en: 'Frozen until' },
+    memberSaved: { mr: 'मेंबर जतन झाला.', hi: 'मेंबर सहेजा गया।', en: 'Member saved.' },
+    // Plans
+    plansTitle: { mr: 'प्लॅन', hi: 'प्लान', en: 'Plans' },
+    addPlan: { mr: 'प्लॅन जोडा', hi: 'प्लान जोड़ें', en: 'Add plan' },
+    planName: { mr: 'प्लॅनचं नाव', hi: 'प्लान का नाम', en: 'Plan name' },
+    price: { mr: 'किंमत', hi: 'कीमत', en: 'Price' },
+    durationDays: { mr: 'मुदत (दिवस)', hi: 'अवधि (दिन)', en: 'Duration (days)' },
+    perMonth: { mr: 'दर महिना', hi: 'प्रति महीना', en: 'per month' },
+    planSaved: { mr: 'प्लॅन जतन झाला.', hi: 'प्लान सहेजा गया।', en: 'Plan saved.' },
+    // Fees
+    feesTitle: { mr: 'फी', hi: 'फीस', en: 'Fees' },
+    collectFee: { mr: 'फी घ्या', hi: 'फीस लें', en: 'Collect fee' },
+    selectMember: { mr: 'मेंबर निवडा', hi: 'मेंबर चुनें', en: 'Select member' },
+    selectPlan: { mr: 'प्लॅन निवडा', hi: 'प्लान चुनें', en: 'Select plan' },
+    discount: { mr: 'सवलत', hi: 'छूट', en: 'Discount' },
+    discountFlat: { mr: 'रुपयांत', hi: 'रुपयों में', en: 'Flat (₹)' },
+    discountPercent: { mr: 'टक्क्यांत', hi: 'प्रतिशत में', en: 'Percent (%)' },
+    partPayment: { mr: 'अर्धवट भरणा', hi: 'आंशिक भुगतान', en: 'Part payment' },
+    amountPaid: { mr: 'भरलेली रक्कम', hi: 'भुगतान की गई रकम', en: 'Amount paid' },
+    balance: { mr: 'शिल्लक', hi: 'शेष', en: 'Balance' },
+    mode: { mr: 'पैसे कसे दिले', hi: 'भुगतान का तरीका', en: 'Payment mode' },
+    modeCash: { mr: 'रोख', hi: 'नकद', en: 'Cash' },
+    modeUpi: { mr: 'यूपीआय', hi: 'यूपीआई', en: 'UPI' },
+    modeCard: { mr: 'कार्ड', hi: 'कार्ड', en: 'Card' },
+    modeBank: { mr: 'बँक ट्रान्सफर', hi: 'बैंक ट्रांसफर', en: 'Bank transfer' },
+    modeCheque: { mr: 'चेक', hi: 'चेक', en: 'Cheque' },
+    modeOther: { mr: 'इतर', hi: 'अन्य', en: 'Other' },
+    receiptNo: { mr: 'पावती क्रमांक', hi: 'रसीद नंबर', en: 'Receipt no.' },
+    receiptTitle: { mr: 'फी पावती', hi: 'फीस रसीद', en: 'Fee receipt' },
+    downloadReceipt: { mr: 'पावती डाउनलोड करा', hi: 'रसीद डाउनलोड करें', en: 'Download receipt' },
+    whatsappReceipt: { mr: 'पावती व्हॉट्सॲपवर पाठवा', hi: 'रसीद व्हाट्सएप पर भेजें', en: 'Send receipt on WhatsApp' },
+    cancelReceipt: { mr: 'पावती रद्द करा', hi: 'रसीद रद्द करें', en: 'Cancel receipt' },
+    cancelReason: { mr: 'रद्द करण्याचं कारण', hi: 'रद्द करने का कारण', en: 'Reason for cancellation' },
+    receiptCancelled: { mr: 'पावती रद्द झाली.', hi: 'रसीद रद्द हो गई।', en: 'Receipt cancelled.' },
+    paidList: { mr: 'जमा झालेली फी', hi: 'जमा हुई फीस', en: 'Payments received' },
+    duesList: { mr: 'फी बाकी असलेले', hi: 'फीस बाकी वाले', en: 'Members with dues' },
+    dueAmount: { mr: 'बाकी रक्कम', hi: 'बाकी रकम', en: 'Due amount' },
+    totalCollected: { mr: 'एकूण जमा', hi: 'कुल जमा', en: 'Total collected' },
+    feeCollected: { mr: 'फी जमा झाली.', hi: 'फीस जमा हो गई।', en: 'Fee collected.' },
+    sendReminder: { mr: 'आठवण पाठवा', hi: 'याद दिलाएं', en: 'Send reminder' },
+    reminderSent: { mr: 'आठवण पाठवली.', hi: 'याद दिलाई गई।', en: 'Reminder sent.' },
+    pdfNote: { mr: 'नोंद: पावतीची पीडीएफ इंग्रजी अक्षरांत असते. मराठी किंवा हिंदी अक्षरं पीडीएफमध्ये दिसत नाहीत. व्हॉट्सॲपवरील पावती मात्र पूर्ण मराठी किंवा हिंदीत असते.', hi: 'नोट: रसीद की पीडीएफ अंग्रेज़ी अक्षरों में होती है। मराठी या हिंदी अक्षर पीडीएफ में नहीं दिखते। व्हाट्सएप वाली रसीद पूरी मराठी या हिंदी में होती है।', en: 'Note: the receipt PDF is in English letters. Marathi or Hindi letters do not appear inside the PDF. The WhatsApp receipt is in full Marathi or Hindi.' },
+    thankYou: { mr: 'धन्यवाद!', hi: 'धन्यवाद!', en: 'Thank you!' },
+    poweredBy: { mr: 'उत्साह जिम द्वारे', hi: 'उत्साह जिम द्वारा', en: 'Powered by Utsah Gym' }
+  };
+
+  var DICT2 = {
+    // Attendance
+    attendanceTitle: { mr: 'हजेरी', hi: 'हाज़िरी', en: 'Attendance' },
+    scanQr: { mr: 'क्यूआर स्कॅन करा', hi: 'क्यूआर स्कैन करें', en: 'Scan QR' },
+    enterNumber: { mr: 'मेंबर क्रमांक टाका', hi: 'मेंबर नंबर डालें', en: 'Enter member number' },
+    enterMobile: { mr: 'मोबाईल क्रमांक टाका', hi: 'मोबाइल नंबर डालें', en: 'Enter mobile number' },
+    searchName: { mr: 'नावाने शोधा', hi: 'नाम से खोजें', en: 'Search by name' },
+    checkIn: { mr: 'आत या', hi: 'अंदर आएं', en: 'Check in' },
+    checkOut: { mr: 'बाहेर जा', hi: 'बाहर जाएं', en: 'Check out' },
+    checkOutAll: { mr: 'सगळ्यांना बाहेर करा', hi: 'सभी को बाहर करें', en: 'Check out all' },
+    expiredWarning: { mr: 'या मेंबरचा प्लॅन संपला आहे.', hi: 'इस मेंबर का प्लान खत्म हो गया है।', en: "This member's plan has expired." },
+    allowEntry: { mr: 'तरीही आत येऊ द्या', hi: 'फिर भी अंदर आने दें', en: 'Allow entry anyway' },
+    refuseEntry: { mr: 'प्रवेश नाकारा', hi: 'प्रवेश मना करें', en: 'Refuse entry' },
+    refuseReason: { mr: 'नाकारण्याचं कारण', hi: 'मना करने का कारण', en: 'Reason for refusal' },
+    autoClosed: { mr: 'आपोआप बंद झालं', hi: 'अपने आप बंद हुआ', en: 'Auto-closed' },
+    sessionsToday: { mr: 'आजच्या भेटी', hi: 'आज की मुलाकातें', en: "Today's visits" },
+    noInside: { mr: 'सध्या कोणीही आत नाही.', hi: 'अभी कोई अंदर नहीं है।', en: 'Nobody is inside right now.' },
+    cameraUnavailable: { mr: 'कॅमेरा उपलब्ध नाही. मेंबर क्रमांक टाकून हजेरी लावा.', hi: 'कैमरा उपलब्ध नहीं है। मेंबर नंबर डालकर हाज़िरी लगाएं।', en: 'Camera is not available. Mark attendance by entering the member number.' },
+    cameraDenied: { mr: 'कॅमेराची परवानगी मिळाली नाही. मेंबर क्रमांक टाकून हजेरी लावा.', hi: 'कैमरे की अनुमति नहीं मिली। मेंबर नंबर डालकर हाज़िरी लगाएं।', en: 'Camera permission was not given. Mark attendance by entering the member number.' },
+    scanHint: { mr: 'मेंबरचं ओळखपत्र कॅमेऱ्यासमोर धरा, किंवा क्रमांक टाका.', hi: 'मेंबर का पहचान पत्र कैमरे के सामने रखें, या नंबर डालें।', en: 'Hold the member ID card in front of the camera, or enter the number.' },
+    checkedIn: { mr: 'हजेरी लागली.', hi: 'हाज़िरी लग गई।', en: 'Checked in.' },
+    checkedOut: { mr: 'बाहेर जाण्याची नोंद झाली.', hi: 'बाहर जाने की नोट हो गई।', en: 'Checked out.' },
+    checkInTime: { mr: 'आत येण्याची वेळ', hi: 'अंदर आने का समय', en: 'Check-in time' },
+    checkOutTime: { mr: 'बाहेर जाण्याची वेळ', hi: 'बाहर जाने का समय', en: 'Check-out time' },
+    memberNotFound: { mr: 'हा मेंबर सापडला नाही.', hi: 'यह मेंबर नहीं मिला।', en: 'Member not found.' },
+    // Money
+    moneyTitle: { mr: 'पैसे', hi: 'पैसे', en: 'Money' },
+    cash: { mr: 'रोख', hi: 'नकद', en: 'Cash' },
+    online: { mr: 'ऑनलाईन', hi: 'ऑनलाइन', en: 'Online' },
+    net: { mr: 'निव्वळ', hi: 'शुद्ध', en: 'Net' },
+    expenses: { mr: 'खर्च', hi: 'खर्च', en: 'Expenses' },
+    addExpense: { mr: 'खर्च जोडा', hi: 'खर्च जोड़ें', en: 'Add expense' },
+    expenseTitle: { mr: 'खर्चाचं नाव', hi: 'खर्च का नाम', en: 'Expense title' },
+    expenseAmount: { mr: 'खर्चाची रक्कम', hi: 'खर्च की रकम', en: 'Expense amount' },
+    category: { mr: 'प्रकार', hi: 'श्रेणी', en: 'Category' },
+    summary: { mr: 'आढावा', hi: 'सारांश', en: 'Summary' },
+    income: { mr: 'जमा', hi: 'आय', en: 'Income' },
+    expenseSaved: { mr: 'खर्च जतन झाला.', hi: 'खर्च सहेजा गया।', en: 'Expense saved.' },
+    noExpenses: { mr: 'अजून खर्च नाही.', hi: 'अभी कोई खर्च नहीं है।', en: 'No expenses yet.' },
+    // Settings
+    settingsTitle: { mr: 'सेटिंग्ज', hi: 'सेटिंग्स', en: 'Settings' },
+    language: { mr: 'भाषा', hi: 'भाषा', en: 'Language' },
+    gymProfile: { mr: 'जिमची माहिती', hi: 'जिम की जानकारी', en: 'Gym profile' },
+    gymName: { mr: 'जिमचं नाव', hi: 'जिम का नाम', en: 'Gym name' },
+    gymEmail: { mr: 'जिमचा ईमेल', hi: 'जिम का ईमेल', en: 'Gym email' },
+    gymLogo: { mr: 'जिमचा लोगो', hi: 'जिम का लोगो', en: 'Gym logo' },
+    closingTime: { mr: 'बंद होण्याची वेळ', hi: 'बंद होने का समय', en: 'Closing time' },
+    expiringSoonDays: { mr: 'संपत आल्याची आठवण (दिवस आधी)', hi: 'खत्म होने की याद (कितने दिन पहले)', en: 'Expiring-soon reminder (days before)' },
+    receiptDesign: { mr: 'पावतीची रचना', hi: 'रसीद का डिज़ाइन', en: 'Receipt design' },
+    receiptLogo: { mr: 'पावतीवर लोगो दाखवा', hi: 'रसीद पर लोगो दिखाएं', en: 'Show logo on receipt' },
+    receiptFooter: { mr: 'पावतीवरील शेवटची ओळ', hi: 'रसीद की आखिरी पंक्ति', en: 'Receipt footer line' },
+    gstin: { mr: 'जीएसटीआयएन', hi: 'जीएसटीआईएन', en: 'GSTIN' },
+    saveSettings: { mr: 'सेटिंग्ज जतन करा', hi: 'सेटिंग्स सहेजें', en: 'Save settings' },
+    settingsSaved: { mr: 'सेटिंग्ज जतन झाल्या.', hi: 'सेटिंग्स सहेजी गईं।', en: 'Settings saved.' },
+    contactEmail: { mr: 'संपर्क ईमेल', hi: 'संपर्क ईमेल', en: 'Contact email' },
+    supportConsentTitle: { mr: 'माहिती पाहण्याची परवानगी', hi: 'जानकारी देखने की अनुमति', en: 'Data-view permission' },
+    supportConsent: { mr: 'सुपर ॲडमिनला माझ्या जिमची माहिती पाहू द्या', hi: 'सुपर एडमिन को मेरे जिम की जानकारी देखने दें', en: 'Let the Super Admin view my gym data' },
+    supportConsentHint: { mr: 'परवानगी दिली तरच सुपर ॲडमिन तुमच्या जिमचे मेंबर आणि फीचे तपशील पाहू शकतो. ही परवानगी तुम्ही कधीही काढून घेऊ शकता.', hi: 'अनुमति देने पर ही सुपर एडमिन आपके जिम के मेंबर और फी का विवरण देख सकता है। आप यह अनुमति कभी भी वापस ले सकते हैं।', en: 'Only with your permission can the Super Admin view your gym\u2019s member and fee details. You can withdraw this permission any time.' },
+    supportConsentRequested: { mr: 'सुपर ॲडमिनने तुमची माहिती पाहण्याची विनंती केली आहे.', hi: 'सुपर एडमिन ने आपकी जानकारी देखने का अनुरोध किया है।', en: 'The Super Admin has requested to view your gym data.' },
+    // Website
+    websiteTitle: { mr: 'जिमची वेबसाइट', hi: 'जिम की वेबसाइट', en: 'Gym website' },
+    websitePreview: { mr: 'पूर्वावलोकन', hi: 'पूर्वावलोकन', en: 'Preview' },
+    themes: { mr: 'रचना निवडा', hi: 'डिज़ाइन चुनें', en: 'Choose a theme' },
+    themeDark: { mr: 'गडद', hi: 'गहरा', en: 'Dark' },
+    themeLight: { mr: 'उजळ', hi: 'हल्का', en: 'Light' },
+    themeOrange: { mr: 'केशरी', hi: 'केसरी', en: 'Orange' },
+    hero: { mr: 'मुख्य भाग', hi: 'मुख्य भाग', en: 'Hero section' },
+    heroTitle: { mr: 'मुख्य शीर्षक', hi: 'मुख्य शीर्षक', en: 'Hero title' },
+    heroText: { mr: 'मुख्य मजकूर', hi: 'मुख्य पाठ', en: 'Hero text' },
+    offers: { mr: 'ऑफर', hi: 'ऑफर', en: 'Offers' },
+    addOffer: { mr: 'ऑफर जोडा', hi: 'ऑफर जोड़ें', en: 'Add offer' },
+    offerText: { mr: 'ऑफरचा मजकूर', hi: 'ऑफर का पाठ', en: 'Offer text' },
+    gallery: { mr: 'फोटो गॅलरी', hi: 'फोटो गैलरी', en: 'Photo gallery' },
+    addPhotoGallery: { mr: 'फोटो जोडा', hi: 'फोटो जोड़ें', en: 'Add photo' },
+    trainers: { mr: 'प्रशिक्षक', hi: 'प्रशिक्षक', en: 'Trainers' },
+    addTrainer: { mr: 'प्रशिक्षक जोडा', hi: 'प्रशिक्षक जोड़ें', en: 'Add trainer' },
+    trainerName: { mr: 'प्रशिक्षकाचं नाव', hi: 'प्रशिक्षक का नाम', en: 'Trainer name' },
+    speciality: { mr: 'विशेष', hi: 'विशेषता', en: 'Speciality' },
+    timetable: { mr: 'आठवड्याचं वेळापत्रक', hi: 'हफ्ते की समय-सारणी', en: 'Weekly timetable' },
+    reviews: { mr: 'मेंबरचे अभिप्राय', hi: 'मेंबर की समीक्षाएं', en: 'Member reviews' },
+    approve: { mr: 'मान्यता द्या', hi: 'स्वीकृति दें', en: 'Approve' },
+    approved: { mr: 'मान्य', hi: 'स्वीकृत', en: 'Approved' },
+    pending: { mr: 'प्रलंबित', hi: 'लंबित', en: 'Pending' },
+    seoTitle: { mr: 'गुगल शीर्षक', hi: 'गूगल शीर्षक', en: 'Google title (SEO)' },
+    seoDesc: { mr: 'गुगल वर्णन', hi: 'गूगल विवरण', en: 'Google description (SEO)' },
+    enquiryForm: { mr: 'चौकशी फॉर्म', hi: 'पूछताछ फॉर्म', en: 'Enquiry form' },
+    enquirySaved: { mr: 'चौकशी जतन झाली. आम्ही लवकरच संपर्क करू.', hi: 'पूछताछ सहेजी गई। हम जल्द ही संपर्क करेंगे।', en: 'Enquiry saved. We will contact you soon.' },
+    sendEnquiry: { mr: 'चौकशी पाठवा', hi: 'पूछताछ भेजें', en: 'Send enquiry' },
+    maxOffers: { mr: 'जास्तीत जास्त ५ ऑफर दाखवता येतात.', hi: 'अधिकतम ५ ऑफर दिखाए जा सकते हैं।', en: 'At most 5 offers can be shown.' },
+    maxPhotos: { mr: 'जास्तीत जास्त १५ फोटो दाखवता येतात.', hi: 'अधिकतम १५ फोटो दिखाए जा सकते हैं।', en: 'At most 15 photos can be shown.' },
+    websiteSaved: { mr: 'वेबसाइट जतन झाली.', hi: 'वेबसाइट सहेजी गई।', en: 'Website saved.' },
+    // Misc
+    days: { mr: 'दिवस', hi: 'दिन', en: 'days' },
+    month: { mr: 'महिना', hi: 'महीना', en: 'month' },
+    months: { mr: 'महिने', hi: 'महीने', en: 'months' },
+    year: { mr: 'वर्ष', hi: 'वर्ष', en: 'year' },
+    active: { mr: 'सक्रिय', hi: 'सक्रिय', en: 'Active' },
+    expired: { mr: 'संपलेला', hi: 'खत्म', en: 'Expired' },
+    expiring: { mr: 'संपत आलेला', hi: 'खत्म होने वाला', en: 'Expiring' },
+    due: { mr: 'बाकी', hi: 'बाकी', en: 'Due' },
+    paid: { mr: 'भरले', hi: 'भुगतान हुआ', en: 'Paid' },
+    unpaid: { mr: 'बाकी', hi: 'बाकी', en: 'Unpaid' },
+    cancelled: { mr: 'रद्द', hi: 'रद्द', en: 'Cancelled' },
+    followUp: { mr: 'पाठपुरावा', hi: 'फॉलो-अप', en: 'Follow-up' },
+    newEnquiry: { mr: 'नवीन चौकशी', hi: 'नई पूछताछ', en: 'New enquiry' },
+    qrFallbackNote: { mr: 'कॅमेरा स्कॅन उपलब्ध नसेल, तर मेंबर क्रमांक टाका — तेच मुख्य मार्ग आहे.', hi: 'कैमरा स्कैन उपलब्ध न हो, तो मेंबर नंबर डालें — वही मुख्य तरीका है।', en: 'If camera scan is unavailable, enter the member number — that is the main way in.' },
+    screenMissing: { mr: 'हा भाग अजून तयार होत आहे.', hi: 'यह भाग अभी तैयार हो रहा है।', en: 'This section is still being built.' },
+    demoGymName: { mr: 'पॉवर फिटनेस जिम', hi: 'पॉवर फिटनेस जिम', en: 'Power Fitness Gym' },
+    linkGym: { mr: 'जिम जोडा', hi: 'जिम जोड़ें', en: 'Link your gym' },
+    linkGymHint: { mr: 'तुमचं खातं अजून कोणत्याही जिमशी जोडलेलं नाही. जिमचा क्रमांक इथे टाका — तो क्रमांक तुम्हाला जिम तयार करणाऱ्या व्यक्तीकडून मिळेल.', hi: 'आपका खाता अभी किसी जिम से जुड़ा नहीं है। जिम का नंबर यहाँ डालें — वह नंबर आपको जिम बनाने वाले व्यक्ति से मिलेगा।', en: 'Your account is not linked to any gym yet. Enter your gym ID here — you get it from the person who created the gym.' },
+    gymIdLabel: { mr: 'जिम क्रमांक', hi: 'जिम नंबर', en: 'Gym ID' },
+    gymLinked: { mr: 'जिम जोडलं गेलं.', hi: 'जिम जुड़ गया।', en: 'Gym linked.' },
+    noGymFound: { mr: 'जिम सापडलं नाही. क्रमांक तपासा.', hi: 'जिम नहीं मिला। नंबर जाँचें।', en: 'Gym not found. Please check the ID.' },
+    planStartsOnPayment: { mr: 'प्लॅनची मुदत फी भरल्यावर सुरू होते.', hi: 'प्लान की अवधि फीस भरने पर शुरू होती है।', en: 'The plan validity starts when the fee is collected.' },
+    autoClosedToday: { mr: 'बंद होण्याच्या वेळी उघड्या असलेल्या भेटी आपोआप बंद झाल्या.', hi: 'बंद होने के समय खुली मुलाकातें अपने आप बंद हो गईं।', en: 'Open visits were auto-closed at closing time.' },
+    joiningFee: { mr: 'प्रवेश फी', hi: 'प्रवेश शुल्क', en: 'Joining fee' },
+    planNameShown: { mr: 'प्लॅनचं नाव', hi: 'प्लान का नाम', en: 'Plan name' }
+  };
+
+  for (var k in DICT2) { DICT[k] = DICT2[k]; }
+
+  var LANGS = ['mr', 'hi', 'en'];
+  var lang = 'mr';
+  try {
+    var saved = global.localStorage && global.localStorage.getItem('utsah-gym-lang');
+    if (saved && LANGS.indexOf(saved) !== -1) lang = saved;
+  } catch (e) { /* storage unavailable — keep Marathi default */ }
+
+  function t(key) {
+    var entry = DICT[key];
+    if (!entry) return key;
+    return entry[lang] || entry.en || key;
+  }
+
+  function setLang(next) {
+    if (LANGS.indexOf(next) === -1) return false;
+    lang = next;
+    try { if (global.localStorage) global.localStorage.setItem('utsah-gym-lang', next); } catch (e) {}
+    if (global.document) {
+      var ev = null;
+      try { ev = new global.CustomEvent('utsah-lang-change', { detail: { lang: lang } }); } catch (e2) {}
+      if (ev) global.document.dispatchEvent(ev);
+    }
+    return true;
+  }
+
+  /* add(dict): merge extra dictionaries (Worker C merges crm/gst/admin keys).
+   * dict shape: { key: { mr: '..', hi: '..', en: '..' }, ... } */
+  function add(dict) {
+    if (!dict) return;
+    for (var k in dict) { DICT[k] = dict[k]; }
+  }
+
+  function getLang() { return lang; }
+  function keys() { return Object.keys(DICT); }
+
+  /* fmtINR(paise) — amounts are stored in paise; display ₹ with Indian grouping.
+   * fmtINR(100000) -> "₹1,000"; fmtINR(49900) -> "₹499" */
+  function fmtINR(paise) {
+    var n = Number(paise);
+    if (!isFinite(n)) n = 0;
+    var rupees = Math.round(n) / 100;
+    var frac = (rupees % 1) !== 0;
+    var str = rupees.toLocaleString('en-IN', { maximumFractionDigits: 2, minimumFractionDigits: frac ? 2 : 0 });
+    return '₹' + str;
+  }
+
+  /* fmtDate(d) — Date | ISO string | timestamp (ms) | Firestore Timestamp
+   * ({toMillis}) -> "DD-MM-YYYY" */
+  function fmtDate(d) {
+    var ms = null;
+    if (d == null || d === '') return '';
+    if (d instanceof Date) ms = d.getTime();
+    else if (typeof d === 'number') ms = d;
+    else if (typeof d === 'object' && typeof d.toMillis === 'function') ms = d.toMillis();
+    else ms = new Date(d).getTime();
+    if (ms == null || isNaN(ms)) return '';
+    var dt = new Date(ms);
+    function p(x) { return (x < 10 ? '0' : '') + x; }
+    return p(dt.getDate()) + '-' + p(dt.getMonth() + 1) + '-' + dt.getFullYear();
+  }
+
+  /* nextReceiptNo(list) — pure sequencing: existing receipts [{no:'UG-0001'}]
+   * -> next "UG-0002". Empty list -> "UG-0001". */
+  function nextReceiptNo(list) {
+    var max = 0;
+    (list || []).forEach(function (r) {
+      var no = (r && (r.no || r.receiptNo || r.number)) || '';
+      var m = /(\d+)\s*$/.exec(String(no));
+      if (m) max = Math.max(max, parseInt(m[1], 10));
+    });
+    var n = max + 1;
+    return 'UG-' + ('0000' + n).slice(-4);
+  }
+
+  var I18N = {
+    t: t, setLang: setLang, add: add, getLang: getLang, keys: keys,
+    fmtINR: fmtINR, fmtDate: fmtDate, nextReceiptNo: nextReceiptNo,
+    _dict: DICT, LANGS: LANGS
+  };
+
+  global.I18N = I18N;
+  if (typeof module !== 'undefined' && module.exports) module.exports = I18N;
+})(typeof window !== 'undefined' ? window : globalThis);
