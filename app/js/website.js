@@ -159,9 +159,28 @@
       el.querySelector('#galleryFile').addEventListener('change', function (ev) {
         var f = ev.target.files && ev.target.files[0];
         if (!f) return;
-        var r = new global.FileReader();
-        r.onload = function () { galleryData = r.result; };
-        r.readAsDataURL(f);
+        // Same downscale treatment as the logo (App.downscaleImageDataUrl):
+        // gallery photos were stored as raw base64, which can be several
+        // MB per photo inside a 1 MB Firestore doc. Small files are
+        // stored exactly as picked; large ones are downscaled to 512 px /
+        // JPEG q0.8. A photo that cannot be shrunk enough is refused.
+        var FAST_PATH = 500 * 1024;
+        if (f.size && f.size <= FAST_PATH) {
+          var r = new global.FileReader();
+          r.onload = function () { galleryData = r.result; };
+          r.readAsDataURL(f);
+          return;
+        }
+        if (global.App && typeof global.App.downscaleImageDataUrl === 'function') {
+          global.App.downscaleImageDataUrl(f, function (err, url) {
+            if (err || !url) { galleryData = null; ev.target.value = ''; toast(t('photoTooLarge')); return; }
+            galleryData = url;
+          });
+        } else {
+          var r2 = new global.FileReader();
+          r2.onload = function () { galleryData = r2.result; };
+          r2.readAsDataURL(f);
+        }
       });
       el.querySelector('#galleryForm').addEventListener('submit', function (ev) {
         ev.preventDefault();

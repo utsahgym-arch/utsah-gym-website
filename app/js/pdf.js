@@ -1,5 +1,6 @@
-/* Utsah Gym Live App — PDF (receipt + invoice) via jsPDF CDN.
- * window.PDF: receipt(payment, gym), invoice(invoice, gym).
+/* Utsah Gym Live App — PDF (receipt + invoice + credit note) via jsPDF CDN.
+ * window.PDF: receipt(payment, gym), invoice(invoice, gym),
+ * creditNote(note, invoice, gym).
  *
  * HONEST LIMIT (same as the reference app, shown in the UI via I18N 'pdfNote'):
  * jsPDF's base font strips Marathi/Hindi characters INSIDE the PDF. The PDF
@@ -222,6 +223,97 @@
     return doc;
   }
 
+  /* creditNote(note, invoice, settings) — "Credit Note" heading (Rule 53).
+   * note: { creditNoteNo, amountPaise, reason, taxablePaise, cgstPaise,
+   *   sgstPaise, igstPaise, memberName, createdAt } (Store.listCreditNotes
+   *   flattens it from the invoice's creditNotes[] and adds invoiceNo).
+   * invoice: the original invoice it corrects ({ invoiceNo, date/
+   *   createdAt, taxRate }) — its number and date are shown on the PDF,
+   *   as Rule 53 requires a credit note to reference the invoice it
+   *   corrects. settings: { legalName, address, gstin } (same as invoice).
+   * Same jsPDF limit as the invoice: Devanagari text comes out blank
+   * inside the PDF, so this renders in English/Latin + Rs. + digits only. */
+  function creditNote(note, invoice, settings) {
+    var C = jsPDFClass();
+    if (!C) return null;
+    var n = note || {};
+    var v = invoice || {};
+    var s = settings || {};
+    var doc = new C({ unit: 'mm', format: 'a4' });
+    var supplier = {
+      name: s.legalName || s.gymName || 'Utsah Gym',
+      email: s.email || '',
+      gstin: s.gstin || ''
+    };
+    var y = header(doc, supplier, 'Credit Note');
+    var taxable = num(n.taxablePaise != null ? n.taxablePaise : n.taxable);
+    var cgst = num(n.cgstPaise != null ? n.cgstPaise : n.cgst);
+    var sgst = num(n.sgstPaise != null ? n.sgstPaise : n.sgst);
+    var igst = num(n.igstPaise != null ? n.igstPaise : n.igst);
+    var total = num(n.totalPaise != null ? n.totalPaise : n.amountPaise);
+    var rate = Number(v.taxRate != null ? v.taxRate : s.taxRate) || 0;
+    var isInter = igst > 0 && cgst === 0 && sgst === 0;
+
+    doc.setFontSize(12);
+    function field(label, value) {
+      var lines = [''];
+      var text = String(value == null ? '' : value);
+      if (doc.splitTextToSize) {
+        try { lines = doc.splitTextToSize(text, 110) || ['']; } catch (e) { lines = [text]; }
+      } else { lines = [text]; }
+      doc.setFont('helvetica', 'normal');
+      doc.text(label, 14, y);
+      doc.setFont('helvetica', 'bold');
+      lines.forEach(function (ln, i) { doc.text(ln, 196, y + i * 7, { align: 'right' }); });
+      y += Math.max(8, lines.length * 7);
+    }
+    field('Supplier', supplier.name);
+    if (s.address) field('Supplier address', String(s.address || ''));
+    if (supplier.gstin) field('Supplier GSTIN', supplier.gstin);
+    field('Credit Note No.', String(n.creditNoteNo || n.no || ''));
+    field('Date', ddmmyyyy(n.date || n.createdAt || new Date()));
+    field('Against Invoice No.', String(n.invoiceNo || v.invoiceNo || ''));
+    field('Invoice Date', ddmmyyyy(n.invoiceDate || v.date || v.createdAt || new Date()));
+    field('Issued To', String(n.memberName || v.memberName || ''));
+    field('Reason', String(n.reason || ''));
+
+    y += 4;
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(12);
+    doc.text('Description', 14, y);
+    doc.text('Amount', 196, y, { align: 'right' });
+    y += 7;
+    doc.setFont('helvetica', 'normal');
+    doc.text('Credit against invoice ' + String(n.invoiceNo || v.invoiceNo || ''), 14, y);
+    doc.text(inr(total), 196, y, { align: 'right' });
+    y += 9;
+    doc.text('Taxable value', 14, y);
+    doc.text(inr(taxable), 196, y, { align: 'right' });
+    y += 8;
+    if (isInter) {
+      doc.text('IGST @ ' + rate + '%', 14, y);
+      doc.text(inr(igst), 196, y, { align: 'right' });
+      y += 8;
+    } else {
+      doc.text('CGST @ ' + (rate / 2) + '%', 14, y);
+      doc.text(inr(cgst), 196, y, { align: 'right' });
+      y += 8;
+      doc.text('SGST @ ' + (rate / 2) + '%', 14, y);
+      doc.text(inr(sgst), 196, y, { align: 'right' });
+      y += 8;
+    }
+    doc.setFont('helvetica', 'bold');
+    doc.text('Total credit', 14, y);
+    doc.text(inr(total), 196, y, { align: 'right' });
+    y += 12;
+    doc.setFont('helvetica', 'normal');
+    doc.text('For ' + supplier.name + ',', 14, y);
+    y += 12;
+    doc.text('Authorised Signatory', 14, y);
+    footer(doc, supplier);
+    return doc;
+  }
+
   function saveDoc(doc, filename) {
     if (!doc) return false;
     try { doc.save(filename); return true; } catch (e) { return false; }
@@ -230,6 +322,7 @@
   global.PDF = {
     receipt: receipt,
     invoice: invoice,
+    creditNote: creditNote,
     saveDoc: saveDoc,
     available: function () { return !!jsPDFClass(); }
   };

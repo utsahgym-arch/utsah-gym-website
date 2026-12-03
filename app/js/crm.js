@@ -525,8 +525,31 @@
         case 'listStaff': return list('staff');
         case 'getTemplates': return null; // built-in defaults apply
         case 'saveTemplate': return true; // kept in memory (state.templates)
-        case 'listMessagesToday': return [];
-        case 'logMessage': return true;
+        case 'listMessagesToday': {
+          // Same IST date key the Store writes (see store.js logMessage).
+          var today = new Date(Date.now() + (5 * 60 + 30) * 60000).toISOString().slice(0, 10);
+          return list('messages').filter(function (m) { return m.dateKey === today; });
+        }
+        case 'listMessages': {
+          var msgs = list('messages').slice();
+          msgs.sort(function (a, b) { return ((b.sentAt || b.createdAt || 0) - (a.sentAt || a.createdAt || 0)); });
+          return msgs;
+        }
+        case 'logMessage': {
+          // Demo: store the sent message in the in-memory messages list
+          // (previously this just returned true, so the demo sent-log
+          // stayed empty). Mirrors Store.logMessage's fields.
+          var data = args[0] || {};
+          var rec = Object.assign({}, data, {
+            id: 'demo-msg-' + Date.now(),
+            dateKey: new Date(Date.now() + (5 * 60 + 30) * 60000).toISOString().slice(0, 10),
+            status: data.status || 'prepared',
+            sentAt: data.sentAt || null,
+            createdAt: Date.now()
+          });
+          D.add('messages', rec);
+          return rec.id;
+        }
         case 'getSettings': return D ? D.sampleGym() : null;
         default: throw new Error('Store.' + name + ' unavailable in demo');
       }

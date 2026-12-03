@@ -1006,6 +1006,17 @@ export function createStore(f, getActor) {
       .sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0));
   }
 
+  // Full WhatsApp sent-log (round 2): every tap-to-send message the owner
+  // sent from the app, newest first. listMessagesToday covers today only
+  // (the CRM's "today's messages"); this one powers the activity screen's
+  // sent-log section. Optional opts.status filters 'sent'/'prepared'.
+  async function listMessages(gymId, opts = {}) {
+    const rows = notDeleted(await allDocs(col(gymId, "messages")));
+    const out = opts.status ? rows.filter((m) => m.status === opts.status) : rows;
+    out.sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+    return out;
+  }
+
   async function logMessage(gymId, data) {
     const now = f.now();
     const ref = await f.addDoc(col(gymId, "messages"), {
@@ -1260,10 +1271,34 @@ export function createStore(f, getActor) {
     const inv = snapData(await f.getDoc(f.doc("gyms", gymId, "invoices", invoiceId)));
     if (!inv) throw new Error("INVOICE_NOT_FOUND");
     const now = f.now();
+    // Credit-note number series (Rule 53): UG/CN/<YY>/NNNN, e.g.
+    // UG/CN/26/0001 — 13 characters, inside Rule 46(b)'s 16-character
+    // limit, same discipline as the invoice series. One series per gym
+    // per financial year (no branch slot in the pattern), counted in
+    // meta/counters so two credit notes never share a number. Mirrors
+    // creditNoteNumber() in app/js/gst.js — keep them in sync.
+    const fy = fyShort(now);
+    const counterField = `creditNoteSeq_${fy}`;
+    const creditNoteNo = await f.runTransaction(async (tx) => {
+      const cRef = metaDoc(gymId);
+      const cSnap = await tx.get(cRef);
+      const seq = (cSnap.exists() ? cSnap.data()[counterField] || 0 : 0) + 1;
+      tx.set(cRef, { [counterField]: seq }, { merge: true });
+      return `UG/CN/${fy}/${String(seq).padStart(4, "0")}`;
+    });
     const note = {
       id: `cn_${now}`,
+      creditNoteNo,
       amountPaise: Number(data.amountPaise),
       reason: data.reason || "",
+      // Tax split of the corrected amount, when the caller supplies it
+      // (the GST screen does) — the credit-note PDF shows it. Accepts both
+      // the Store-style keys (taxablePaise) and the form's keys (taxable).
+      taxablePaise: Number(data.taxablePaise != null ? data.taxablePaise : data.taxable) || 0,
+      cgstPaise: Number(data.cgstPaise != null ? data.cgstPaise : data.cgst) || 0,
+      sgstPaise: Number(data.sgstPaise != null ? data.sgstPaise : data.sgst) || 0,
+      igstPaise: Number(data.igstPaise != null ? data.igstPaise : data.igst) || 0,
+      memberName: inv.memberName || data.memberName || "",
       createdAt: now,
       createdBy: actor().uid,
     };
@@ -1272,7 +1307,7 @@ export function createStore(f, getActor) {
       status: "credit-noted",
       updatedAt: now,
     });
-    await writeLog(gymId, "invoices", "credit-note", `Credit note ₹${paiseToRupees(data.amountPaise)} on ${inv.invoiceNo}: ${data.reason || ""}`, inv, note);
+    await writeLog(gymId, "invoices", "credit-note", `Credit note ${creditNoteNo} ₹${paiseToRupees(data.amountPaise)} on ${inv.invoiceNo}: ${data.reason || ""}`, inv, note);
     return note;
   }
 
@@ -1280,7 +1315,9 @@ export function createStore(f, getActor) {
    * Credit notes as a flat list (the GST screen shows them beside the
    * invoices). Stored inside each invoice's creditNotes[] array, so this
    * flattens them and enriches each row with the invoice it belongs to.
-   * creditNoteNo falls back to the invoice number in the UI when absent.
+   * Every note carries its own creditNoteNo (Rule 53) since round 2;
+   * notes written before that have no number, so the UI falls back to
+   * showing the invoice number.
    */
   async function listCreditNotes(gymId) {
     const invoices = notDeleted(await allDocs(col(gymId, "invoices")));
@@ -1292,7 +1329,8 @@ export function createStore(f, getActor) {
           creditNoteNo: note.creditNoteNo || null,
           invoiceId: inv.id,
           invoiceNo: inv.invoiceNo || "",
-          memberName: inv.memberName || "",
+          invoiceDate: inv.createdAt || null,
+          memberName: note.memberName || inv.memberName || "",
           date: note.createdAt || inv.createdAt || null,
           totalPaise: note.amountPaise || 0,
         });
@@ -1614,7 +1652,7 @@ export function createStore(f, getActor) {
     listExpenses, addExpense, listStaff, saveStaff, setPermission,
     // activity / settings / messages
     listActivity, logActivity, getSettings, saveSettings,
-    listTemplates, saveTemplate, getTemplates, listMessagesToday, logMessage,
+    listTemplates, saveTemplate, getTemplates, listMessagesToday, logMessage, listMessages,
     // subscription & Super Admin
     getSubscription, extendTrial, setPlan, setFeature,
     getFeatures, getFeature, setReadOnly, setGymReadOnly: setReadOnly,

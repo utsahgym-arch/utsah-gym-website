@@ -54,6 +54,31 @@
     return isNaN(m) ? null : m;
   }
 
+  /* App theme (round 2): light/dark, persisted in localStorage, applied
+   * to the whole app via <html data-theme="..."> (see app.css). Default
+   * is DARK — that is the app's current look, so nothing changes for
+   * existing users until they pick Light in Settings. Brand colours
+   * (orange) are untouched; only surface/text colours switch. */
+  var THEME_KEY = 'utsah-gym-theme';
+  function getTheme() {
+    try {
+      var saved = global.localStorage && global.localStorage.getItem(THEME_KEY);
+      if (saved === 'light' || saved === 'dark') return saved;
+    } catch (e) {}
+    return 'dark';
+  }
+  function applyTheme() {
+    if (!global.document || !global.document.documentElement) return;
+    global.document.documentElement.setAttribute('data-theme', getTheme());
+  }
+  function setTheme(next) {
+    if (next !== 'light' && next !== 'dark') return false;
+    try { if (global.localStorage) global.localStorage.setItem(THEME_KEY, next); } catch (e) {}
+    applyTheme();
+    return true;
+  }
+  applyTheme();
+
   var missingStoreFns = [];
   function noteMissing(name) {
     if (missingStoreFns.indexOf(name) === -1) missingStoreFns.push(name);
@@ -402,7 +427,8 @@
           dMembers.filter(function (m) { return (Number(m.duePaise) || 0) > 0; }),
           dAtt.filter(function (a) { return a.checkInAt && !a.checkOutAt; }),
           dAtt,
-          global.Demo.list('enquiries')
+          global.Demo.list('enquiries'),
+          global.Demo.list('expenses')
         ]);
       } else {
         lists = Promise.all([
@@ -412,12 +438,14 @@
           storeAsync('listDues', [gymId], []),
           storeAsync('listInsideNow', [gymId], []),
           storeAsync('listAttendance', [gymId], []),
-          storeAsync('listEnquiries', [gymId, 'today'], [])
+          storeAsync('listEnquiries', [gymId, 'today'], []),
+          storeAsync('listExpenses', [gymId], [])
         ]);
       }
       return lists.then(function (res) {
         var members = res[0] || [], plans = res[1] || [], payments = res[2] || [],
-          dues = res[3] || [], inside = res[4] || [], att = res[5] || [], enqs = res[6] || [];
+          dues = res[3] || [], inside = res[4] || [], att = res[5] || [], enqs = res[6] || [],
+          expenses = res[7] || [];
         var planById = {};
         plans.forEach(function (p) { planById[p.id] = p; });
         function planNameOf(m) {
@@ -442,6 +470,20 @@
           settings = s || {};
           var soonDays = settings.expiringSoonDays || 7;
           void soonDays;
+          // Daily summary (round 2): today's fees, check-ins, enquiries,
+          // new members and expenses — plus the monthly collection target
+          // the owner sets in Settings (settings doc; the demo gym carries
+          // its own monthTargetPaise so the demo shows progress). No
+          // default target is imposed: 0 means "not set".
+          var expToday = expenses.filter(function (e) { return fmtDate(e.date || e.createdAt) === todayStr; })
+            .reduce(function (sum, e) { return sum + (Number(e.amountPaise) || 0); }, 0);
+          var newToday = members.filter(function (m) { return fmtDate(m.joiningDate) === todayStr; }).length;
+          var monthStart = new Date();
+          monthStart.setDate(1); monthStart.setHours(0, 0, 0, 0);
+          function inMonth(ts) { var ms = toMs(ts); return ms != null && ms >= monthStart.getTime(); }
+          var collectedMonth = paid.filter(function (p) { return inMonth(p.createdAt); })
+            .reduce(function (sum, p) { return sum + (Number(p.paidPaise) || 0); }, 0);
+          var monthTarget = Number(settings.monthTargetPaise || gym.monthTargetPaise || 0);
           var checklist = [
             { done: !!(gym && gym.name), label: t('setupProfile') },
             { done: plans.length > 0, label: t('setupPlans') },
@@ -467,6 +509,25 @@
             stat(t('expiringWeek'), String(expiring.length)) +
             stat(t('enquiriesToday'), String(enqs.length)) +
             '</div>';
+          // Daily summary + month target (round 2).
+          html += '<h2>' + esc(t('dailySummary')) + '</h2><div class="card">' +
+            '<div>' + esc(t('collectedToday')) + ': <b>' + esc(fmtINR(paidToday)) + '</b></div>' +
+            '<div>' + esc(t('attendanceToday')) + ': <b>' + esc(String(attToday)) + '</b></div>' +
+            '<div>' + esc(t('enquiriesToday')) + ': <b>' + esc(String(enqs.length)) + '</b></div>' +
+            '<div>' + esc(t('newMembersToday')) + ': <b>' + esc(String(newToday)) + '</b></div>' +
+            '<div>' + esc(t('expensesToday')) + ': <b>' + esc(fmtINR(expToday)) + '</b></div>' +
+            '</div>';
+          if (monthTarget > 0) {
+            var pct = Math.min(100, Math.round((collectedMonth / monthTarget) * 100));
+            html += '<h2>' + esc(t('monthTarget')) + '</h2><div class="card">' +
+              '<div>' + esc(t('monthCollected')) + ': <b>' + esc(fmtINR(collectedMonth)) + '</b> / ' + esc(fmtINR(monthTarget)) + '</div>' +
+              '<div class="progress"><div class="bar" style="width:' + pct + '%"></div></div>' +
+              '<div class="muted">' + pct + '%</div>' +
+              (collectedMonth >= monthTarget ? '<div><b>' + esc(t('targetReached')) + '</b></div>' : '') +
+              '</div>';
+          } else {
+            html += '<h2>' + esc(t('monthTarget')) + '</h2><div class="card"><p class="muted">' + esc(t('monthTargetHint')) + '</p></div>';
+          }
           if (expiring.length) {
             html += '<h2>' + esc(t('expiringWeek')) + '</h2>';
             expiring.slice(0, 5).forEach(function (m) {
@@ -586,6 +647,11 @@
           '<button type="button" class="btn secondary" data-langpick="hi">हिंदी</button>' +
           '<button type="button" class="btn secondary" data-langpick="en">English</button>' +
           '</div>' +
+          '<h2>' + esc(t('themeTitle')) + '</h2>' +
+          '<div class="row">' +
+          '<button type="button" class="btn secondary' + (getTheme() === 'dark' ? ' primary' : '') + '" data-themepick="dark">' + esc(t('themeDark')) + '</button>' +
+          '<button type="button" class="btn secondary' + (getTheme() === 'light' ? ' primary' : '') + '" data-themepick="light">' + esc(t('themeLight')) + '</button>' +
+          '</div>' +
           '<h2>' + esc(t('gymProfile')) + '</h2>' +
           '<label>' + esc(t('gymName')) + '</label><input id="sName" value="' + esc(gym.name || '') + '">' +
           '<label>' + esc(t('contactEmail')) + '</label><input id="sEmail" type="email" value="' + esc(gym.ownerEmail || gym.email || 'utsahgym@gmail.com') + '" disabled>' +
@@ -593,6 +659,7 @@
           (gym.logoUrl ? '<img src="' + esc(gym.logoUrl) + '" alt="" style="max-width:120px;margin-top:8px;border-radius:10px">' : '') +
           '<label>' + esc(t('closingTime')) + '</label><input id="sClose" type="time" value="' + esc(st.closingTime || '22:00') + '">' +
           '<label>' + esc(t('expiringSoonDays')) + '</label><input id="sSoon" type="number" min="1" max="30" value="' + esc(String(st.expiringSoonDays || 7)) + '">' +
+          '<label>' + esc(t('monthTarget')) + ' (₹)</label><input id="sTarget" type="number" min="0" step="100" value="' + esc(String(Math.round(Number(st.monthTargetPaise || gym.monthTargetPaise || 0) / 100) || '')) + '">' +
           '<h2>' + esc(t('receiptDesign')) + '</h2>' +
           '<label class="checkline"><input id="sRLogo" type="checkbox" ' + (st.receiptShowLogo !== false ? 'checked' : '') + '> ' + esc(t('receiptLogo')) + '</label>' +
           '<label>' + esc(t('receiptFooter')) + '</label><input id="sRFooter" value="' + esc(st.receiptFooter || '') + '">' +
@@ -608,6 +675,14 @@
             if (global.I18N) global.I18N.setLang(b.getAttribute('data-langpick'));
             if (demoMode || currentGym) renderBanners(currentGym);
             refreshNav(currentScreen);
+            rerender();
+          });
+        });
+        el.querySelectorAll('[data-themepick]').forEach(function (b) {
+          b.addEventListener('click', function () {
+            // Theme applies instantly (CSS variables) and persists in
+            // localStorage; re-render so the active button is marked.
+            setTheme(b.getAttribute('data-themepick'));
             rerender();
           });
         });
@@ -634,6 +709,9 @@
           var patch = {
             closingTime: el.querySelector('#sClose').value || '22:00',
             expiringSoonDays: parseInt(el.querySelector('#sSoon').value, 10) || 7,
+            // Monthly collection target (round 2): rupees in the form,
+            // paise in the settings doc; 0 means "no target set".
+            monthTargetPaise: Math.round((Number(el.querySelector('#sTarget').value) || 0) * 100),
             receiptShowLogo: el.querySelector('#sRLogo').checked,
             receiptFooter: el.querySelector('#sRFooter').value.trim(),
             gstin: el.querySelector('#sGstin').value.trim(),
@@ -665,6 +743,7 @@
   function boot() {
     if (booted || !global.document) return;
     booted = true;
+    applyTheme(); // saved theme before the first render
     // Language switcher (top bar).
     global.document.querySelectorAll('.lang-switch [data-lang]').forEach(function (b) {
       b.addEventListener('click', function () {
@@ -727,6 +806,9 @@
     isReadOnly: isReadOnly,
     isDemo: isDemo,
     setDemo: setDemo,
+    getTheme: getTheme,
+    setTheme: setTheme,
+    applyTheme: applyTheme,
     esc: esc,
     fmtINR: fmtINR,
     fmtDate: fmtDate,

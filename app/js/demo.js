@@ -20,6 +20,12 @@
     return d.toISOString();
   }
 
+  // Today's date in IST (YYYY-MM-DD), for the demo messages' dateKey —
+  // the CRM's "today's messages" filters on it.
+  function istToday() {
+    return new Date(Date.now() + (5 * 60 + 30) * 60000).toISOString().slice(0, 10);
+  }
+
   function buildSample() {
     // Sample shapes mirror the real DATA_MODEL.md shapes: member planId /
     // planEnd (ms), status derived, payment receiptNo / createdAt (ms) /
@@ -30,20 +36,23 @@
         closingTime: '22:00', expiringSoonDays: 7,
         receiptFooter: 'Thank you! - Powered by Utsah Gym',
         trialEndsAt: isoDaysFromNow(14), trialEnd: Date.now() + 14 * 86400000,
-        subscription: { plan: 'trial', status: 'trial' }, sample: true
+        subscription: { plan: 'trial', status: 'trial' }, sample: true,
+        // Monthly collection target (round 2): Rs 50,000. Demo fees
+        // collected this month are Rs 7,700, so the demo shows 15%.
+        monthTargetPaise: 5000000
       },
       members: [
-        { id: 'dm1', memberNo: 'UG1001', name: 'Amit Sharma', mobile: '9876500001', planId: 'dp1', planName: 'Monthly', batch: '6-7 AM', goal: 'Weight loss', joiningDate: Date.now() - 60 * 86400000, planEnd: Date.now() + 25 * 86400000, status: 'active', duePaise: 0, photoUrl: null },
-        { id: 'dm2', memberNo: 'UG1002', name: 'Priya Nair', mobile: '9876500002', planId: 'dp2', planName: 'Quarterly', batch: '7-8 AM', goal: 'Fitness', joiningDate: Date.now() - 40 * 86400000, planEnd: Date.now() + 5 * 86400000, status: 'expiring', duePaise: 50000, photoUrl: null },
+        { id: 'dm1', memberNo: 'UG1001', name: 'Amit Sharma', mobile: '9876500001', planId: 'dp1', planName: 'Monthly', batch: '6-7 AM', goal: 'Weight loss', joiningDate: Date.now() - 60 * 86400000, planEnd: Date.now() + 25 * 86400000, status: 'active', duePaise: 0, photoUrl: null, gender: 'male', dob: '1998-05-12', address: '12, MG Road, Nashik', emergencyContact: { name: 'Sunita Sharma', number: '9876500011' }, healthNotes: 'Knee pain — avoid heavy squats', trainerId: 'ds1', source: 'walk-in', notes: 'Prefers morning batch' },
+        { id: 'dm2', memberNo: 'UG1002', name: 'Priya Nair', mobile: '9876500002', planId: 'dp2', planName: 'Quarterly', batch: '7-8 AM', goal: 'Fitness', joiningDate: Date.now() - 40 * 86400000, planEnd: Date.now() + 5 * 86400000, status: 'expiring', duePaise: 50000, photoUrl: null, gender: 'female', dob: '2001-11-03', address: '8, College Road, Nashik', emergencyContact: { name: 'Ramesh Nair', number: '9876500012' }, healthNotes: '', trainerId: 'ds1', source: 'instagram', notes: '' },
         { id: 'dm3', memberNo: 'UG1003', name: 'Rahul Verma', mobile: '9876500003', planId: 'dp1', planName: 'Monthly', batch: '6-7 PM', goal: 'Muscle gain', joiningDate: Date.now() - 90 * 86400000, planEnd: Date.now() - 4 * 86400000, status: 'expired', duePaise: 100000, photoUrl: null },
         { id: 'dm4', memberNo: 'UG1004', name: 'Sneha Patil', mobile: '9876500004', planId: 'dp3', planName: 'Half Yearly', batch: '8-9 AM', goal: 'General Fitness', joiningDate: Date.now() - 20 * 86400000, planEnd: Date.now() + 160 * 86400000, status: 'active', duePaise: 0, photoUrl: null },
         { id: 'dm5', memberNo: 'UG1005', name: 'Vikram Singh', mobile: '9876500005', planId: 'dp1', planName: 'Monthly', batch: '5-6 PM', goal: 'Strength', joiningDate: Date.now() - 10 * 86400000, planEnd: Date.now() + 3 * 86400000, status: 'frozen', duePaise: 0, photoUrl: null, frozen: true, freezeReason: 'Out of town', freezeTill: isoDaysFromNow(10) }
       ],
       plans: [
-        { id: 'dp1', name: 'Monthly', pricePaise: 100000, durationDays: 30 },
-        { id: 'dp2', name: 'Quarterly', pricePaise: 270000, durationDays: 90 },
-        { id: 'dp3', name: 'Half Yearly', pricePaise: 450000, durationDays: 180 },
-        { id: 'dp4', name: 'Yearly', pricePaise: 800000, durationDays: 365 }
+        { id: 'dp1', name: 'Monthly', pricePaise: 100000, durationDays: 30, joiningFeePaise: 50000, includesPT: false, description: 'Full gym access, all batches', active: true },
+        { id: 'dp2', name: 'Quarterly', pricePaise: 270000, durationDays: 90, joiningFeePaise: 0, includesPT: false, description: 'Three months, one payment', active: true },
+        { id: 'dp3', name: 'Half Yearly', pricePaise: 450000, durationDays: 180, joiningFeePaise: 0, includesPT: true, description: 'Six months with personal training', active: true },
+        { id: 'dp4', name: 'Yearly', pricePaise: 800000, durationDays: 365, joiningFeePaise: 0, includesPT: true, description: 'Full year with personal training', active: true }
       ],
       payments: [
         { id: 'dpy1', receiptNo: 'UG-0001', createdAt: Date.now() - 2 * 3600000, memberId: 'dm1', memberName: 'Amit Sharma', memberNo: 'UG1001', planId: 'dp1', planName: 'Monthly', amountPaise: 100000, discountPaise: 0, paidPaise: 100000, duePaise: 0, mode: 'UPI', status: 'active' },
@@ -66,6 +75,21 @@
       ],
       enquiries: [
         { id: 'deq1', name: 'Karan Joshi', mobile: '9876500010', goal: 'Weight loss', notes: 'Fees?', createdAt: Date.now(), followUpAt: Date.now(), status: 'New' }
+      ],
+      // Round 2 sample data: staff, activity log, WhatsApp sent log.
+      staff: [
+        { id: 'ds1', name: 'Ravi Kumar', mobile: '9876500011', role: 'trainer', active: true, permissions: { 'members.view': true, 'daily.attendance': true, 'plans.view': true } },
+        { id: 'ds2', name: 'Meena Shah', mobile: '9876500012', role: 'receptionist', active: true, permissions: { 'members.view': true, 'members.add': true, 'members.contact': true, 'daily.fees': true, 'daily.attendance': true, 'reports.view': true } }
+      ],
+      activity: [
+        { id: 'da1', section: 'members', action: 'add', details: 'Member Amit Sharma (UG1001) added', actorName: 'Owner', createdAt: Date.now() - 60 * 86400000 },
+        { id: 'da2', section: 'fees', action: 'collect', details: 'Fee collected Rs 1,000 from Amit Sharma (UG-0001)', actorName: 'Owner', createdAt: Date.now() - 2 * 3600000 },
+        { id: 'da3', section: 'attendance', action: 'check-in', details: 'Priya Nair checked in', actorName: 'Owner', createdAt: Date.now() - 3600000 },
+        { id: 'da4', section: 'enquiries', action: 'add', details: 'Enquiry from Karan Joshi', actorName: 'Owner', createdAt: Date.now() - 1800000 }
+      ],
+      messages: [
+        { id: 'dmsg1', type: 'receipt', name: 'Amit Sharma', mobile: '9876500001', status: 'sent', sentAt: Date.now() - 2 * 3600000, createdAt: Date.now() - 2 * 3600000, channel: 'whatsapp-tap-to-send', dateKey: istToday() },
+        { id: 'dmsg2', type: 'reminder', name: 'Priya Nair', mobile: '9876500002', status: 'sent', sentAt: Date.now() - 3600000, createdAt: Date.now() - 3600000, channel: 'whatsapp-tap-to-send', dateKey: istToday() }
       ],
       offers: [
         { id: 'do1', title: 'Join now — first month 10% off', active: true }

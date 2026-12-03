@@ -340,7 +340,7 @@
           var out = [];
           list('invoices').forEach(function (inv) {
             (inv.creditNotes || []).forEach(function (cn) {
-              out.push(Object.assign({}, cn, { invoiceId: inv.id, invoiceNo: inv.invoiceNo || '', memberName: inv.memberName || '', date: cn.createdAt || inv.createdAt || null, totalPaise: cn.amountPaise || 0 }));
+              out.push(Object.assign({}, cn, { invoiceId: inv.id, invoiceNo: inv.invoiceNo || '', invoiceDate: inv.createdAt || null, memberName: cn.memberName || inv.memberName || '', date: cn.createdAt || inv.createdAt || null, totalPaise: cn.amountPaise || 0 }));
             });
           });
           return out.sort(function (a, b) { return (b.createdAt || 0) - (a.createdAt || 0); });
@@ -377,7 +377,22 @@
           var invId = args[0], cdata = args[1] || {};
           var inv = list('invoices').find(function (i) { return String(i.id) === String(invId); });
           if (!inv) throw new Error('INVOICE_NOT_FOUND');
-          var note = { id: 'cn_' + Date.now(), amountPaise: Number(cdata.amountPaise) || 0, reason: cdata.reason || '', createdAt: Date.now() };
+          // Demo mirrors Store.createCreditNote: its own number series
+          // UG/CN/<YY>/NNNN (count of existing credit notes + 1), the tax
+          // split of the corrected amount, and the member name.
+          var seq = list('invoices').reduce(function (s, i) { return s + ((i.creditNotes || []).length); }, 0) + 1;
+          var split = cdata.taxable != null || cdata.taxablePaise != null
+            ? { taxable: Number(cdata.taxablePaise != null ? cdata.taxablePaise : cdata.taxable) || 0, cgst: Number(cdata.cgstPaise != null ? cdata.cgstPaise : cdata.cgst) || 0, sgst: Number(cdata.sgstPaise != null ? cdata.sgstPaise : cdata.sgst) || 0, igst: Number(cdata.igstPaise != null ? cdata.igstPaise : cdata.igst) || 0 }
+            : splitTax(Number(cdata.amountPaise) || 0, 18, true);
+          var note = {
+            id: 'cn_' + Date.now(),
+            creditNoteNo: creditNoteNumber('MAIN', new Date(), seq),
+            amountPaise: Number(cdata.amountPaise) || 0,
+            reason: cdata.reason || '',
+            taxablePaise: split.taxable, cgstPaise: split.cgst, sgstPaise: split.sgst, igstPaise: split.igst,
+            memberName: cdata.memberName || inv.memberName || '',
+            createdAt: Date.now()
+          };
           D.update('invoices', inv.id, { creditNotes: (inv.creditNotes || []).concat([note]), status: 'credit-noted' });
           return note;
         }
@@ -453,9 +468,10 @@
           '<div class="row-actions"><button class="btn small" data-inv-pdf="' + i + '">' + esc(T('gst.viewPdf')) + '</button></div></div>';
       }).join('') : '<p class="muted">' + esc(T('gst.noInvoices')) + '</p>';
 
-      var cnRows = creditNotes.length ? creditNotes.map(function (cn) {
+      var cnRows = creditNotes.length ? creditNotes.map(function (cn, i) {
         return '<div class="list-row"><div><strong>' + esc(cn.creditNoteNo || cn.invoiceNo || '') + '</strong> · ' + esc(fmtDate(cn.date)) + '<br>' +
-          '<span class="muted">' + esc(cn.memberName || '') + ' · ' + esc(fmtMoney(cn.totalPaise != null ? cn.totalPaise : cn.total)) + ' · ' + esc(cn.reason || '') + '</span></div></div>';
+          '<span class="muted">' + esc(cn.memberName || '') + ' · ' + esc(fmtMoney(cn.totalPaise != null ? cn.totalPaise : cn.total)) + ' · ' + esc(cn.reason || '') + '</span></div>' +
+          '<div class="row-actions"><button class="btn small" data-cn-pdf="' + i + '">' + esc(T('gst.viewPdf')) + '</button></div></div>';
       }).join('') : '<p class="muted">—</p>';
 
       var now = new Date();
@@ -514,6 +530,9 @@
       el.querySelectorAll('[data-inv-pdf]').forEach(function (b) {
         b.addEventListener('click', function () { openInvoicePdf(invoices[Number(b.getAttribute('data-inv-pdf'))], settings); });
       });
+      el.querySelectorAll('[data-cn-pdf]').forEach(function (b) {
+        b.addEventListener('click', function () { openCreditNotePdf(creditNotes[Number(b.getAttribute('data-cn-pdf'))], invoices, settings); });
+      });
       el.querySelector('#gst-reg-csv').addEventListener('click', async function () {
         var y = Number(el.querySelector('#gst-reg-year').value);
         var mo = Number(el.querySelector('#gst-reg-month').value);
@@ -542,11 +561,33 @@
 
     function openInvoicePdf(inv, settings) {
       if (!inv) return;
-      if (window.PDF && typeof window.PDF.invoice === 'function') {
-        window.PDF.invoice(inv, settings);
+      if (window.PDF && typeof window.PDF.invoice === 'function' && typeof window.PDF.saveDoc === 'function') {
+        // Build the doc, then SAVE it — calling PDF.invoice() alone only
+        // builds the document and never downloads it (pre-existing bug:
+        // the old code called it and discarded the result).
+        var doc = window.PDF.invoice(inv, settings);
+        var name = String(inv.invoiceNo || 'invoice').replace(/[^A-Za-z0-9]+/g, '-');
+        if (!window.PDF.saveDoc(doc, 'invoice-' + name + '.pdf')) toast(T('gst.pdfUnavailable'));
       } else {
         toast(T('gst.pdfUnavailable'));
       }
+    }
+
+    // Credit-note PDF (round 2): "Credit Note" heading, its own number,
+    // and the original invoice number it corrects (Rule 53). The original
+    // invoice is found from the rendered invoice list by invoiceId.
+    function openCreditNotePdf(note, invoices, settings) {
+      if (!note) return;
+      if (!window.PDF || typeof window.PDF.creditNote !== 'function' || typeof window.PDF.saveDoc !== 'function') {
+        toast(T('gst.pdfUnavailable'));
+        return;
+      }
+      var inv = null;
+      (invoices || []).forEach(function (i) { if (String(i.id) === String(note.invoiceId)) inv = i; });
+      if (!inv) inv = { invoiceNo: note.invoiceNo || '', createdAt: note.invoiceDate || null };
+      var doc = window.PDF.creditNote(note, inv, settings);
+      var name = String(note.creditNoteNo || 'credit-note').replace(/[^A-Za-z0-9]+/g, '-');
+      if (!window.PDF.saveDoc(doc, 'credit-note-' + name + '.pdf')) toast(T('gst.pdfUnavailable'));
     }
 
     async function showInvoiceForm(settings) {
@@ -635,7 +676,17 @@
         try {
           var created = await call('createInvoice', data);
           toast(T('gst.saved'));
-          if (created) openInvoicePdf(created, settings);
+          if (created) {
+            // Store.createInvoice returns only {id, invoiceNo} — the PDF
+            // needs the full invoice (member, amounts, tax split), so
+            // fetch it back before opening the PDF.
+            var full = created;
+            try {
+              var all = await call('listInvoices', {}) || [];
+              all.forEach(function (i) { if (String(i.id) === String(created.id)) full = i; });
+            } catch (e) { /* fall back to the partial object */ }
+            openInvoicePdf(full, settings);
+          }
           render(true); // force fresh data — a new invoice was added
         } catch (err) { toast(T('gst.storeMissing')); }
       });
@@ -677,18 +728,34 @@
         var amountPaise = Math.round((Number(fd.get('amountRs')) || 0) * 100);
         if (!memberName || !amountPaise) { toast(T('gst.required')); return; }
         var rate = settings.taxRate != null ? settings.taxRate : 18;
-        var split = splitTax(amountPaise, rate, true);
+        // The tax split follows the ORIGINAL invoice: an inter-State
+        // invoice was IGST, a same-State one CGST+SGST.
+        var orig = null;
+        (invoices || []).forEach(function (i) { if (String(i.id) === String(fd.get('invoiceId'))) orig = i; });
+        var same = orig ? !orig.isInterState : true;
+        var split = splitTax(amountPaise, rate, same);
         try {
           // Store.createCreditNote(gymId, invoiceId, data); the credit
           // amount is amountPaise (the form's amount), not totalPaise.
-          await call('createCreditNote', fd.get('invoiceId'), {
+          var created = await call('createCreditNote', fd.get('invoiceId'), {
             amountPaise: amountPaise, memberName: memberName,
             reason: fd.get('reason'), date: new Date().toISOString(),
             branchCode: settings.branchCode || 'MAIN',
-            taxable: split.taxable, cgst: split.cgst, sgst: split.sgst, igst: 0,
+            taxable: split.taxable, cgst: split.cgst, sgst: split.sgst, igst: split.igst,
             totalPaise: split.total
           });
           toast(T('gst.saved'));
+          if (created) {
+            // Open the credit-note PDF straight away, like the invoice
+            // flow does. The created note carries its own number; the
+            // original invoice is looked up inside openCreditNotePdf.
+            openCreditNotePdf(Object.assign({}, created, {
+              invoiceId: fd.get('invoiceId'),
+              invoiceNo: orig ? orig.invoiceNo : '',
+              invoiceDate: orig ? (orig.createdAt || orig.date || null) : null,
+              memberName: memberName
+            }), invoices, settings);
+          }
           render(true); // force fresh data — a new credit note was added
         } catch (err) { toast(T('gst.storeMissing')); }
       });
