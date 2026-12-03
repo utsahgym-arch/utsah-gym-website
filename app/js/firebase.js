@@ -155,10 +155,14 @@ export const Auth = {
     }
   },
 
-  /** True when uid has a document in superadmins/{uid}. */
+  /** True when uid has a document in superadmins/{uid}. When uid is
+   * omitted, checks the currently signed-in user (the Admin panel calls
+   * it with no argument — previously that always returned false, so the
+   * panel could never unlock even with the right PIN). */
   async isSuperAdmin(uid) {
-    if (!uid) return false;
-    const snap = await getDoc(doc(db, "superadmins", uid));
+    const id = uid || (auth.currentUser && auth.currentUser.uid);
+    if (!id) return false;
+    const snap = await getDoc(doc(db, "superadmins", id));
     return snap.exists();
   },
 

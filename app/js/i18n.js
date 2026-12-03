@@ -324,10 +324,25 @@
   }
 
   /* add(dict): merge extra dictionaries (Worker C merges crm/gst/admin keys).
-   * dict shape: { key: { mr: '..', hi: '..', en: '..' }, ... } */
+   * Two shapes are accepted (the modules pass the per-language one):
+   *  - flat: { key: { mr: '..', hi: '..', en: '..' }, ... }
+   *  - per-language: { mr: { key: '..' }, hi: {...}, en: {...} }
+   * Previously only the flat shape was handled, so the per-language
+   * module keys never registered and t() returned the raw key (e.g.
+   * "admin.pinTitle" showed on screen instead of the label). */
   function add(dict) {
     if (!dict) return;
-    for (var k in dict) { DICT[k] = dict[k]; }
+    for (var k in dict) {
+      var v = dict[k];
+      if (LANGS.indexOf(k) !== -1 && v && typeof v === 'object') {
+        for (var key in v) {
+          if (!DICT[key]) DICT[key] = {};
+          DICT[key][k] = v[key];
+        }
+      } else {
+        DICT[k] = v;
+      }
+    }
   }
 
   function getLang() { return lang; }
