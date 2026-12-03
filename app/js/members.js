@@ -453,7 +453,9 @@
       };
       if (p.id) rec.id = p.id;
       // Store.savePlan(gymId, plan) — add and edit are the same call.
-      DB.add('plans', 'savePlan', rec).then(function () { toast(t('planSaved')); global.App.rerender(); });
+      // Clear the form at once: the save is confirmed by the toast +
+      // the refreshed list, not by the filled form lingering.
+      DB.add('plans', 'savePlan', rec).then(function () { formBox.innerHTML = ''; toast(t('planSaved')); global.App.rerender(); });
     });
   }
 
@@ -581,6 +583,9 @@
         // only the fields given here; the member number, plan window and
         // payment history are untouched).
         DB.update('members', 'updateMember', e.id || mNo(e), rec).then(function () {
+          // Clear the form at once (same as Cancel): the save is
+          // confirmed by the toast + the refreshed list.
+          box.innerHTML = '';
           toast(t('memberSaved'));
           global.App.rerender();
         }).catch(function (err) {
@@ -598,6 +603,9 @@
           global.App.showScreen('fees');
           if (global.MembersUI) global.MembersUI.openCollect(false, m);
         } else {
+          // Clear the form at once (same as Cancel): the save is
+          // confirmed by the toast + the refreshed list.
+          box.innerHTML = '';
           global.App.rerender();
         }
       }).catch(function (e) {

@@ -293,7 +293,9 @@
   }
   function fmtDate(d) {
     if (!d) return '';
-    var dt = d instanceof Date ? d : new Date(d);
+    // A Firestore Timestamp is not a Date: new Date(timestamp) is
+    // Invalid Date (blank). Read it via toMillis() first.
+    var dt = d instanceof Date ? d : (typeof d.toMillis === 'function' ? new Date(d.toMillis()) : new Date(d));
     if (isNaN(dt.getTime())) return '';
     var dd = String(dt.getDate()).padStart(2, '0');
     var mm = String(dt.getMonth() + 1).padStart(2, '0');
@@ -301,7 +303,7 @@
   }
   function fmtDateTime(d) {
     if (!d) return '';
-    var dt = d instanceof Date ? d : new Date(d);
+    var dt = d instanceof Date ? d : (typeof d.toMillis === 'function' ? new Date(d.toMillis()) : new Date(d));
     if (isNaN(dt.getTime())) return '';
     var hh = String(dt.getHours()).padStart(2, '0');
     var mi = String(dt.getMinutes()).padStart(2, '0');
@@ -334,6 +336,45 @@
     if (!usage) return false;
     return (usage.membersAdded || usage.members || 0) > 0 ||
       (usage.feesCollectedPaise || usage.feesCollected || 0) > 0;
+  }
+  // Trial dates, normalised to epoch ms: the live gym doc stores them
+  // as Firestore Timestamps, and Store.trialState only converts the
+  // END (trialEnd) — the start had no such conversion, so the
+  // All-gyms list showed a blank trial-start cell (live bug, 3 Dec
+  // 2026). The mock stores plain numbers, which is why tests never
+  // caught it.
+  function panelTrialDates(trial, gym) {
+    var g = gym || {};
+    var t = trial || {};
+    return {
+      trialStart: toMs((t.trialStart || t.startDate) || g.trialStart),
+      trialEnd: toMs((t.trialEnd || t.endDate) || g.trialEnd)
+    };
+  }
+  // Usage display (consent rule): the panel must NOT read a gym's
+  // member/fee detail without the owner's in-app consent, so when
+  // getGymUsage could not be read the counts are UNKNOWN — shown as
+  // '—', never as 0 (0 would pretend the gym has no members or fees).
+  // This changes only the display; the consent privacy design is
+  // untouched.
+  function memberCountCell(known, members) {
+    return known ? String(members || 0) : '—';
+  }
+  function feeAmountCell(known, feesPaise) {
+    return known ? fmtINR(feesPaise || 0) : '—';
+  }
+  function allUsageKnown(rows) {
+    return (rows || []).every(function (r) { return r.usage != null; });
+  }
+  // The row a Manage view re-opens after a save, or null when the gym
+  // is gone from the fresh data (e.g. just deleted) — then there is no
+  // Manage view to re-open.
+  function manageRowFor(rows, gymId) {
+    var list = rows || [];
+    for (var i = 0; i < list.length; i++) {
+      if (list[i] && list[i].gym && String(list[i].gym.id) === String(gymId)) return list[i];
+    }
+    return null;
   }
 
   /* ---------- New gym (Super Admin panel, 3 Dec 2026) ---------- */
@@ -507,6 +548,9 @@
     buildPaymentReminderText: buildPaymentReminderText,
     pinLockAfterFail: pinLockAfterFail, pinLockStatus: pinLockStatus,
     pinLockMaxAttempts: PIN_LOCK_MAX_ATTEMPTS, pinLockMs: PIN_LOCK_MS,
+    panelTrialDates: panelTrialDates, memberCountCell: memberCountCell,
+    feeAmountCell: feeAmountCell, allUsageKnown: allUsageKnown,
+    manageRowFor: manageRowFor,
     features: FEATURES.map(function (f) { return f.key; })
   };
 
@@ -705,14 +749,15 @@
       gyms = await listFn() || [];
       // Load trial state + usage for every gym (THE RECORD).
       var rows = [];
-      var totals = { gyms: gyms.length, members: 0, feesPaise: 0, trialsEnding: 0 };
+      var totals = { gyms: gyms.length, members: 0, feesPaise: 0, trialsEnding: 0, allUsageKnown: true };
       for (var gi = 0; gi < gyms.length; gi++) {
         var g = gyms[gi];
         var trial = null, usage = null;
         try { trial = await callStore('trialState', g); } catch (e) { trial = null; }
         try { usage = await callStore('getGymUsage', g.id); } catch (e) { usage = null; }
-        var trialEnd = (trial && (trial.trialEnd || trial.endDate)) || g.trialEnd || null;
-        var trialStart = (trial && (trial.trialStart || trial.startDate)) || g.trialStart || null;
+        var dates = panelTrialDates(trial, g);
+        var trialEnd = dates.trialEnd;
+        var trialStart = dates.trialStart;
         var state = deriveState(trial || g, new Date());
         var left = daysLeft(trialEnd, new Date());
         // Days left shows the grace window for a paid gym in grace (the
@@ -727,8 +772,14 @@
         var members = (usage && (usage.membersAdded != null ? usage.membersAdded : usage.members)) || 0;
         var fees = (usage && (usage.feesCollectedPaise != null ? usage.feesCollectedPaise : usage.feesCollected)) || 0;
         var lastActive = (usage && (usage.lastActive || usage.lastActiveAt)) || g.lastActive || null;
-        totals.members += members;
-        totals.feesPaise += fees;
+        // Totals only sum gyms whose usage was actually read. A gym
+        // whose owner never granted support consent contributes
+        // nothing — its counts are unknown, not zero (see the '—'
+        // cells in render()).
+        if (usage != null) {
+          totals.members += members;
+          totals.feesPaise += fees;
+        }
         if (state === 'trial' && left != null && left <= 3) totals.trialsEnding++;
         rows.push({
           gym: g, trial: trial, usage: usage, state: state, left: left,
@@ -736,6 +787,7 @@
           members: members, fees: fees, lastActive: lastActive
         });
       }
+      totals.allUsageKnown = allUsageKnown(rows);
       var announcements = [];
       try { announcements = await announceStore.list(); } catch (e) { announcements = []; }
       // Platform activity: listActivity is per-gym (Store takes gymId
@@ -895,8 +947,8 @@
           '<td>' + esc(stateLabel(r.state)) + '</td>' +
           '<td>' + esc(paidCell) + '</td>' +
           '<td>' + (r.left == null ? '—' : r.left) + '</td>' +
-          '<td>' + r.members + '</td>' +
-          '<td>' + esc(fmtINR(r.fees)) + '</td>' +
+          '<td>' + esc(memberCountCell(r.usage != null, r.members)) + '</td>' +
+          '<td>' + esc(feeAmountCell(r.usage != null, r.fees)) + '</td>' +
           '<td>' + esc(fmtDateTime(r.lastActive)) + '</td>' +
           '<td><button class="btn small" data-manage="' + esc(g.id || '') + '">' + esc(T('admin.setPlan')) + '</button></td></tr>';
       }).join('') : '<tr><td colspan="12">' + esc(T('admin.noGyms')) + '</td></tr>';
@@ -919,8 +971,8 @@
         '<div class="card"><h2>' + esc(T('admin.title')) + '</h2><p class="muted">' + esc(T('admin.subtitle')) + '</p>' +
         '<div class="stat-grid">' +
         '<div class="stat"><div class="num">' + totals.gyms + '</div><div class="lbl">' + esc(T('admin.totalGyms')) + '</div></div>' +
-        '<div class="stat"><div class="num">' + totals.members + '</div><div class="lbl">' + esc(T('admin.totalMembers')) + '</div></div>' +
-        '<div class="stat"><div class="num">' + esc(fmtINR(totals.feesPaise)) + '</div><div class="lbl">' + esc(T('admin.totalFees')) + '</div></div>' +
+        '<div class="stat"><div class="num">' + esc(memberCountCell(totals.allUsageKnown, totals.members)) + '</div><div class="lbl">' + esc(T('admin.totalMembers')) + '</div></div>' +
+        '<div class="stat"><div class="num">' + esc(feeAmountCell(totals.allUsageKnown, totals.feesPaise)) + '</div><div class="lbl">' + esc(T('admin.totalFees')) + '</div></div>' +
         '<div class="stat"><div class="num">' + totals.trialsEnding + '</div><div class="lbl">' + esc(T('admin.trialsEnding')) + '</div></div></div></div>' +
 
         '<div class="card"><h3>' + esc(T('admin.gyms')) + '</h3>' +
@@ -1055,6 +1107,27 @@
       });
       var closeCreatedBtn = el.querySelector('#admin-newgym-close');
       if (closeCreatedBtn) closeCreatedBtn.addEventListener('click', function () { lastCreated = null; render(); });
+      return data;
+    }
+
+    // After a Manage-screen save, render(true) rebuilds the whole panel
+    // and empties the Manage host — the view the user was working in is
+    // gone, and the only confirmation is a 3-second toast. That is the
+    // bug the live payment test found (3 Dec 2026): after Mark paid the
+    // panel kept showing the old Trial state until the user navigated
+    // away and back. Re-open the Manage view with the fresh rows so the
+    // new state (paid-until, plan, trial) shows immediately, in place.
+    // Returns true when the view was re-opened, false when the gym is
+    // gone from the fresh data (e.g. just deleted) — then the refreshed
+    // list alone is the confirmation. Never throws: a failed refresh
+    // must not mask a save that already succeeded.
+    async function refreshManage(gymId) {
+      var data = null;
+      try { data = await render(true); } catch (e) { data = null; }
+      if (!data || !data.rows) return false;
+      if (!manageRowFor(data.rows, gymId)) return false;
+      try { await showManage(gymId, data.rows); } catch (e) { return false; }
+      return true;
     }
 
     async function showManage(gymId, rows) {
@@ -1159,14 +1232,14 @@
         try {
           await callStore('setPlan', gymId, fd.get('plan'), fd.get('billing'));
           toast(T('admin.planDone'));
-          render(true); // force fresh data — the plan just changed
+          await refreshManage(gymId); // re-open Manage with the fresh data
         } catch (err) { toast(T('admin.storeMissing')); }
       });
       host.querySelector('#admin-extend').addEventListener('click', async function () {
         try {
           await callStore('extendTrial', gymId);
           toast(T('admin.extendDone'));
-          render(true); // force fresh data — the trial just changed
+          await refreshManage(gymId); // re-open Manage with the fresh data
         } catch (err) {
           // Surface the usage-gate error honestly — do not pretend it worked.
           toast(T('admin.extendBlocked'));
@@ -1178,7 +1251,7 @@
         try {
           await fn(gymId, !isReadonly);
           toast(T('admin.readonlyDone'));
-          render(true); // force fresh data — the read-only state just changed
+          await refreshManage(gymId); // re-open Manage with the fresh data
         } catch (err) { toast(T('admin.storeMissing')); }
       });
       host.querySelectorAll('[data-feature]').forEach(function (cb) {
@@ -1266,7 +1339,7 @@
             });
             showErr(null);
             toast(T('adminPayDone'));
-            render(true); // force fresh data — the list now shows paid-until
+            await refreshManage(gymId); // re-open Manage — paid-until + last payment show at once
           } catch (err) {
             toast(T('admin.storeMissing'));
             if (submitBtn) submitBtn.disabled = false;
@@ -1296,7 +1369,7 @@
             try {
               await callStore('deleteGym', gymId);
               toast(T('adminDeleteGymDone'));
-              render(true); // force fresh data — the gym is gone from the list
+              await refreshManage(gymId); // list refreshes; no Manage to re-open
             } catch (err) {
               toast(T('adminDeleteGymFailed'));
               yesBtn.disabled = false;
@@ -1333,8 +1406,8 @@
       host.innerHTML = '<div class="card"><h4>' + esc(g.name || g.gymName || '') + ' — ' + esc(T('admin.supportView')) + '</h4>' +
         '<div class="stat-row"><span>' + esc(T('admin.plan')) + '</span><span>' + esc((g.subscription && g.subscription.plan) ? g.subscription.plan.charAt(0).toUpperCase() + g.subscription.plan.slice(1) : '—') + '</span></div>' +
         '<div class="stat-row"><span>' + esc(T('admin.state')) + '</span><span>' + esc(stateLabel(row.state)) + '</span></div>' +
-        '<div class="stat-row"><span>' + esc(T('admin.members')) + '</span><span>' + row.members + '</span></div>' +
-        '<div class="stat-row"><span>' + esc(T('admin.fees')) + '</span><span>' + esc(fmtINR(row.fees)) + '</span></div>' +
+        '<div class="stat-row"><span>' + esc(T('admin.members')) + '</span><span>' + esc(memberCountCell(row.usage != null, row.members)) + '</span></div>' +
+        '<div class="stat-row"><span>' + esc(T('admin.fees')) + '</span><span>' + esc(feeAmountCell(row.usage != null, row.fees)) + '</span></div>' +
         '<div class="stat-row"><span>' + esc(T('admin.lastActive')) + '</span><span>' + esc(fmtDateTime(row.lastActive)) + '</span></div>' +
         (data && data.summary ? '<p>' + esc(data.summary) + '</p>' : '') +
         '<p class="muted">' + esc(T('admin.consentYes')) + '</p></div>';
