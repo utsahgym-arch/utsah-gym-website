@@ -364,6 +364,9 @@
     }
 
     var unlocked = false; // in-memory only; PIN is asked again on reload
+    var lastPanel = null; // cached panel data — a language switch re-renders from this, instantly
+    var lastPanelAt = 0;
+    var PANEL_CACHE_MS = 60000; // 1 minute: revisits after that refetch, so the record stays fresh
     var featureCache = {}; // gymId -> {key: bool}; default true until loaded
     var selectedGymId = null;
 
@@ -440,19 +443,17 @@
       });
     }
 
-    async function render() {
-      var el = screenEl();
-      if (!el) return;
-      if (!unlocked) { renderPin(); return; }
+    /* loadPanelData() — fetches everything the panel shows (gyms, trial
+     * state + usage per gym, announcements, platform activity). Kept
+     * separate from render() so a language switch can rebuild the panel
+     * instantly from the cached copy instead of waiting on Firestore
+     * again — that wait is why the panel used to stay in the old language
+     * for a moment after switching. */
+    async function loadPanelData() {
       var gyms = [];
-      try {
-        var listFn = storeFn('listGyms') || storeFn('listAllGyms');
-        if (!listFn) throw new Error('Store.listGyms unavailable');
-        gyms = await listFn() || [];
-      } catch (e) {
-        el.innerHTML = '<div class="card"><h2>' + esc(T('admin.title')) + '</h2><p>' + esc(T('admin.storeMissing')) + '</p></div>';
-        return;
-      }
+      var listFn = storeFn('listGyms') || storeFn('listAllGyms');
+      if (!listFn) throw new Error('Store.listGyms unavailable');
+      gyms = await listFn() || [];
       // Load trial state + usage for every gym (THE RECORD).
       var rows = [];
       var totals = { gyms: gyms.length, members: 0, feesPaise: 0, trialsEnding: 0 };
@@ -491,6 +492,30 @@
         } catch (e) { /* no consent or no Store — skip this gym */ }
       }
       activity.sort(function (a, b) { return (b.createdAt || 0) - (a.createdAt || 0); });
+      return { gyms: gyms, rows: rows, totals: totals, announcements: announcements, activity: activity };
+    }
+
+    async function render(force) {
+      var el = screenEl();
+      if (!el) return;
+      if (!unlocked) { renderPin(); return; }
+      var data;
+      if (!force && lastPanel && (Date.now() - lastPanelAt) < PANEL_CACHE_MS) {
+        // Language switch / quick revisit: rebuild the labels from the
+        // cached data, instantly, in the current language.
+        data = lastPanel;
+      } else {
+        try {
+          data = await loadPanelData();
+          lastPanel = data;
+          lastPanelAt = Date.now();
+        } catch (e) {
+          el.innerHTML = '<div class="card"><h2>' + esc(T('admin.title')) + '</h2><p>' + esc(T('admin.storeMissing')) + '</p></div>';
+          return;
+        }
+      }
+      var gyms = data.gyms, rows = data.rows, totals = data.totals,
+          announcements = data.announcements, activity = data.activity;
 
       var gymRows = rows.length ? rows.map(function (r) {
         var g = r.gym;
@@ -571,7 +596,7 @@
       el.querySelectorAll('[data-ann-del]').forEach(function (b) {
         b.addEventListener('click', async function () {
           await announceStore.remove(b.getAttribute('data-ann-del'));
-          render();
+          render(true); // force fresh data — the list just changed
         });
       });
       el.querySelector('#admin-ann-form').addEventListener('submit', async function (ev) {
@@ -582,7 +607,7 @@
           createdAt: new Date().toISOString()
         });
         toast(T('admin.saved'));
-        render();
+        render(true); // force fresh data — a new announcement was added
       });
       el.querySelectorAll('[data-consent]').forEach(function (b) {
         b.addEventListener('click', async function () {
@@ -638,14 +663,14 @@
         try {
           await callStore('setPlan', gymId, fd.get('plan'), fd.get('billing'));
           toast(T('admin.planDone'));
-          render();
+          render(true); // force fresh data — the plan just changed
         } catch (err) { toast(T('admin.storeMissing')); }
       });
       host.querySelector('#admin-extend').addEventListener('click', async function () {
         try {
           await callStore('extendTrial', gymId);
           toast(T('admin.extendDone'));
-          render();
+          render(true); // force fresh data — the trial just changed
         } catch (err) {
           // Surface the usage-gate error honestly — do not pretend it worked.
           toast(T('admin.extendBlocked'));
@@ -657,7 +682,7 @@
         try {
           await fn(gymId, !isReadonly);
           toast(T('admin.readonlyDone'));
-          render();
+          render(true); // force fresh data — the read-only state just changed
         } catch (err) { toast(T('admin.storeMissing')); }
       });
       host.querySelectorAll('[data-feature]').forEach(function (cb) {
