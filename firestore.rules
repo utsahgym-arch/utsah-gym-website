@@ -1,0 +1,177 @@
+// ============================================================================
+// Utsah Gym — LIVE app: Firestore security rules
+// File: firestore.rules (deliverable root)
+//
+// Deploy: Firebase Console -> Firestore Database -> Rules -> paste this file
+//         -> Publish.  OR: `firebase deploy --only firestore:rules` (CLI).
+//         See FIREBASE_SETUP.md.
+//
+// DESIGN NOTES (read before changing anything):
+//   * NO custom claims exist yet. Roles are decided ONLY by documents:
+//     - owner:  gyms/{gymId}.ownerUid == request.auth.uid
+//     - superadmin: a document exists at superadmins/{request.auth.uid}
+//     A future step (custom claims / Cloud Functions) can replace the
+//     superadmins-collection check; until then, do NOT write rules that
+//     assume request.auth.token.admin or any other custom claim.
+//   * Deny by default: anything not explicitly allowed below is denied.
+//   * Trial auto-close is enforced HERE, server-side: a payment create is
+//     denied when the gym's subscription.status is 'trial' and the server
+//     time (request.time) is past the gym's trialEnd Timestamp. The UI
+//     (Store.isReadOnly) blocks it first, but the rule is the real guard.
+//     Same for paid expiry: a payment create is denied when status is
+//     'active' and request.time is past paidUntil + 7 days grace.
+//   * Payment/receipt writes must carry gymId == the gym in the path, so a
+//     write can never be smuggled into another gym's subcollection.
+//   * Super Admin can always READ a gym doc (dashboard metadata). Sub-
+//     collection member/payment data is readable by a superadmin ONLY when
+//     that gym's supportConsent == true (the owner consents in the app).
+//   * Owners CANNOT change their own subscription / trial fields: an owner
+//     update to gyms/{gymId} is allowed only when subscription, trialEnd,
+//     trialExtensionUsed and graceEnd are unchanged. Only a superadmin may
+//     change them (setPlan / extendTrial). This is what makes extendTrial
+//     and setPlan Super Admin-only server-side in Phase 1.
+//   * Staff PIN / role checks are UI-level in Phase 1 (see DATA_MODEL.md).
+//     These rules do NOT enforce per-staff permissions.
+// ============================================================================
+
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isSuperAdmin() {
+      return isSignedIn()
+        && exists(/databases/$(database)/documents/superadmins/$(request.auth.uid));
+    }
+
+    function gymData(gymId) {
+      return get(/databases/$(database)/documents/gyms/$(gymId)).data;
+    }
+
+    function isOwner(gymId) {
+      return isSignedIn()
+        && gymData(gymId).ownerUid == request.auth.uid;
+    }
+
+    function isTrialExpired(gymId) {
+      let g = gymData(gymId);
+      return g.subscription.status == 'trial'
+        && g.trialEnd != null
+        && request.time > g.trialEnd;
+    }
+
+    function isPaidExpired(gymId) {
+      let g = gymData(gymId);
+      return g.subscription.status == 'active'
+        && g.subscription.paidUntil != null
+        && request.time > g.subscription.paidUntil + duration.value(7, 'd');
+    }
+
+    // -- Gym document -------------------------------------------------------
+    match /gyms/{gymId} {
+      // Owner: full read/write on their own gym, EXCEPT they may not change
+      // subscription / trial fields (Super Admin only — see below).
+      // get vs list are SPLIT: a LIST query cannot evaluate isOwner()
+      // (the wildcard gymId is unbound in a list, so the get() inside
+      // isOwner() fails), so list is allowed when the candidate doc's
+      // ownerUid is the caller, or the caller is a Super Admin. Without
+      // this split, an owner listing /gyms — Store.getGymForOwner's
+      // ownerUid query, or listGyms — is denied.
+      allow get: if isOwner(gymId) || isSuperAdmin();
+      allow list: if isSuperAdmin()
+        || (isSignedIn() && request.auth.uid == resource.data.ownerUid);
+      // Create: the owner themself, or a Super Admin creating a gym for a
+      // new owner (Auth.createOwnerAccount runs signed in as the admin,
+      // so ownerUid != request.auth.uid there).
+      allow create: if isSignedIn()
+        && (request.resource.data.ownerUid == request.auth.uid || isSuperAdmin());
+      allow update: if isOwner(gymId)
+        && request.resource.data.subscription == resource.data.subscription
+        && request.resource.data.trialEnd == resource.data.trialEnd
+        && request.resource.data.trialExtensionUsed == resource.data.trialExtensionUsed
+        && request.resource.data.graceEnd == resource.data.graceEnd;
+      allow update: if isSuperAdmin();
+      allow delete: if false; // gyms are never hard-deleted
+
+      // -- Per-gym meta (receipt/member/invoice counters) -------------------
+      match /meta/{docId} {
+        allow read, write: if isOwner(gymId);
+        allow read: if isSuperAdmin() && gymData(gymId).supportConsent == true;
+      }
+
+      // -- All other subcollections (members, plans, enquiries, expenses,
+      //    staff, activity, settings, templates, messages, invoices,
+      //    offers, media, trainers, reviews, website, meta) ----------------
+      //    NOTE: 'payments' and 'attendance' are deliberately EXCLUDED here
+      //    (subcoll != ...). Firestore rules are OR-ed across matching
+      //    blocks, so a permissive generic allow would defeat the stricter
+      //    payment/attendance blocks below. Those two collections are
+      //    governed ONLY by their own blocks.
+      match /{subcoll}/{docId} {
+        // Owner: full access to their own gym's data.
+        allow read, write: if isOwner(gymId)
+          && subcoll != 'payments' && subcoll != 'attendance';
+        // Super Admin: read-only, and ONLY with the gym's support consent.
+        allow read: if isSuperAdmin() && gymData(gymId).supportConsent == true
+          && subcoll != 'payments' && subcoll != 'attendance';
+        allow write: if false;
+      }
+
+      // -- Payments: extra server-side guards --------------------------------
+      // The trial auto-close is enforced here: a payment create is denied
+      // when the gym is past trialEnd with status 'trial'. Writes must
+      // also carry gymId == the gym in the path, and sane amount fields.
+      match /payments/{paymentId} {
+        allow create: if isOwner(gymId)
+          && !isTrialExpired(gymId)
+          && !isPaidExpired(gymId)
+          && request.resource.data.gymId == gymId
+          && request.resource.data.memberId is string
+          && request.resource.data.amountPaise is int
+          && request.resource.data.paidPaise is int
+          && request.resource.data.paidPaise >= 0
+          && request.resource.data.amountPaise > 0;
+        allow update: if isOwner(gymId)
+          && request.resource.data.gymId == gymId;
+        allow read: if isOwner(gymId);
+        allow read: if isSuperAdmin() && gymData(gymId).supportConsent == true;
+      }
+
+      // -- Attendance: writes must carry the gymId too ----------------------
+      match /attendance/{attendanceId} {
+        allow create: if isOwner(gymId)
+          && request.resource.data.gymId == gymId;
+        allow update: if isOwner(gymId)
+          && request.resource.data.gymId == gymId;
+        allow read: if isOwner(gymId);
+        allow read: if isSuperAdmin() && gymData(gymId).supportConsent == true;
+      }
+    }
+
+    // -- Superadmin registry --------------------------------------------------
+    // Only the superadmin themselves can read their own doc (needed for
+    // Auth.verifyAdminPin / isSuperAdmin). Nobody can write it from a
+    // client: create it from the Firebase Console (see FIREBASE_SETUP.md).
+    match /superadmins/{uid} {
+      allow read: if isSignedIn() && request.auth.uid == uid;
+      allow write: if false;
+    }
+
+    // -- Platform announcements ----------------------------------------------
+    // Top-level `announcements` collection (Store.list/save/delete
+    // Announcement). Every signed-in gym owner reads them; only a Super
+    // Admin writes them.
+    match /announcements/{docId} {
+      allow read: if isSignedIn();
+      allow create, update, delete: if isSuperAdmin();
+    }
+
+    // -- Everything else: deny ----------------------------------------------
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
