@@ -607,16 +607,25 @@
       // Store.addMember assigns the member number (UG1001…) server-side and
       // refuses a duplicate mobile. Plan validity starts on fee collection.
       // After the save the form clears at once in EVERY path and the
-      // refreshed list is the confirmation — the app no longer jumps to
-      // the Fees screen on its own (3 Dec 2026: the jump left the filled
-      // form on screen for seconds, showed no in-place confirmation, and
-      // read as an unexplained navigation). Collecting the fee is one tap
-      // on the member row or the Fees screen.
+      // refreshed list is the confirmation. With a plan the app then jumps
+      // to the Fees screen with the Collect form open — but only AFTER the
+      // confirmation is visible (3 Dec 2026: the old jump fired at the
+      // same instant as the toast, so the filled form stayed on screen for
+      // seconds, the toast was invisible, and the navigation read as
+      // unexplained). The 1000 ms delay leaves the 3000 ms toast still up
+      // when the Fees screen appears; without a plan there is nothing to
+      // collect, so the app stays on Members.
       DB.callStrict('addMember', [rec]).then(function (memberId) {
-        if (demo()) { global.Demo.add('members', Object.assign({ id: uid(), memberNo: 'M' + String(members.length + 1).padStart(3, '0'), status: 'active', duePaise: 0 }, rec)); }
+        var savedMember = Object.assign({ id: memberId }, rec);
+        if (demo()) { savedMember = global.Demo.add('members', Object.assign({ id: uid(), memberNo: 'M' + String(members.length + 1).padStart(3, '0'), status: 'active', duePaise: 0 }, rec)); }
         box.innerHTML = '';
         toast(t('memberSaved'));
         global.App.rerender();
+        if (planId) {
+          global.setTimeout(function () {
+            if (global.MembersUI) global.MembersUI.openCollect(false, savedMember);
+          }, 1000);
+        }
       }).catch(function (e) {
         if (saveBtn) saveBtn.disabled = false;
         toast((e && e.message) || t('error'));
