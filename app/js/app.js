@@ -272,7 +272,18 @@
         ' <button type="button" class="btn small secondary" id="exitDemoBtn">' + esc(t('exitDemo')) + '</button></div>';
     }
     if (gym && isReadOnly(gym)) {
-      html += '<div class="banner readonly">' + esc(t('readOnlyBanner')) + '</div>';
+      // Trial ended and unpaid: show what is due and whom to contact.
+      // The amount is the gym's effective price (custom price wins);
+      // when there is no price yet (trial plan, nothing set), only the
+      // contact shows — never an invented amount. No UPI ID here; it
+      // lives in the Super Admin's WhatsApp reminder message.
+      var due = store('effectivePricePaise', [gym.subscription || {}], null);
+      var bannerText = t('readOnlyBanner');
+      if (typeof due === 'number' && due > 0) {
+        bannerText += ' ' + t('readOnlyBannerDue') + ': ' + fmtINR(due) + '.';
+      }
+      bannerText += ' ' + t('readOnlyBannerContact') + ' utsahgym@gmail.com.';
+      html += '<div class="banner readonly">' + esc(bannerText) + '</div>';
     }
     box.innerHTML = html;
     var ex = global.document.getElementById('exitDemoBtn');

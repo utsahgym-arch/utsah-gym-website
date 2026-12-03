@@ -381,11 +381,114 @@
     ].join('\n');
   }
 
+  /* ---------- Trial-end payment flow (Super Admin panel, 3 Dec 2026) --- */
+  // '₹ 499' / '499' / '499.50' / '1,000' -> paise (integer) or null
+  // (empty or not a number). Used for the custom-price and amount inputs.
+  function parseRupeesToPaise(str) {
+    if (str == null) return null;
+    var s = String(str).replace(/[₹\s,]/g, '').trim();
+    if (!s) return null;
+    if (!/^\d+(\.\d{1,2})?$/.test(s)) return null;
+    var paise = Math.round(parseFloat(s) * 100);
+    return paise > 0 ? paise : null;
+  }
+  // Local 'YYYY-MM-DD' for <input type="date"> (defaults to today).
+  function todayDateInput(nowMs) {
+    var d = nowMs != null ? new Date(nowMs) : new Date();
+    var mm = String(d.getMonth() + 1).padStart(2, '0');
+    var dd = String(d.getDate()).padStart(2, '0');
+    return d.getFullYear() + '-' + mm + '-' + dd;
+  }
+  // 'YYYY-MM-DD' (local date input) -> epoch ms at local midnight, or null.
+  function dateInputToMs(str) {
+    var m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(str || '').trim());
+    if (!m) return null;
+    var d = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+    return isNaN(d.getTime()) ? null : d.getTime();
+  }
+  var PAY_DETAILS_FIELDS = ['payeeName', 'upiId', 'bankAccountName', 'bankAccountNumber', 'bankIfsc'];
+  // Stored JSON (localStorage) -> the five payment-detail fields as
+  // trimmed strings; garbage or missing -> all empty.
+  function parsePaymentDetails(raw) {
+    var out = { payeeName: '', upiId: '', bankAccountName: '', bankAccountNumber: '', bankIfsc: '' };
+    if (!raw) return out;
+    var obj = null;
+    try { obj = JSON.parse(raw); } catch (e) { return out; }
+    if (!obj || typeof obj !== 'object') return out;
+    PAY_DETAILS_FIELDS.forEach(function (f) {
+      if (typeof obj[f] === 'string') out[f] = obj[f].trim();
+    });
+    return out;
+  }
+  // At least one payment route must be present (UPI ID or bank account
+  // number) — otherwise the reminder message has nothing to say.
+  function validatePaymentDetails(d) {
+    var det = d || {};
+    if (!String(det.upiId || '').trim() && !String(det.bankAccountNumber || '').trim()) {
+      return { ok: false, error: 'adminPayDetailsNeedOne' };
+    }
+    return { ok: true, error: null };
+  }
+  // Pre-trial-end WhatsApp message for one gym. d: { gymName,
+  // amountPaise (effective price, may be null), trialEndMs (may be
+  // null), details: { payeeName, upiId, bankAccountName,
+  // bankAccountNumber, bankIfsc }, contactEmail }. Labels come from t()
+  // (current language); the values (amount, date, UPI ID, bank details,
+  // email) are literal. When no payment details are set, the message
+  // falls back to "contact us" — never a fake UPI ID.
+  function buildPaymentReminderText(d, t) {
+    var tr = typeof t === 'function' ? t : function (k) { return k; };
+    var det = d.details || {};
+    var lines = [tr('adminPayMsgIntro')];
+    if (d.gymName) lines.push(tr('adminGymName') + ': ' + d.gymName);
+    if (d.amountPaise != null) lines.push(tr('amount') + ': ' + fmtINR(d.amountPaise));
+    if (d.trialEndMs != null) lines.push(tr('adminPayMsgDue') + ': ' + fmtDate(d.trialEndMs));
+    if (det.upiId) {
+      lines.push(tr('adminUpiId') + ': ' + det.upiId + (det.payeeName ? ' (' + det.payeeName + ')' : ''));
+    }
+    if (det.bankAccountNumber) {
+      var bankParts = [];
+      if (det.bankAccountName) bankParts.push(det.bankAccountName);
+      bankParts.push(det.bankAccountNumber);
+      if (det.bankIfsc) bankParts.push(det.bankIfsc);
+      lines.push(tr('adminPayMsgBank') + ': ' + bankParts.join(', '));
+    }
+    if (!det.upiId && !det.bankAccountNumber) {
+      lines.push(tr('adminPayMsgContact') + ': ' + (d.contactEmail || 'utsahgym@gmail.com'));
+    }
+    lines.push(tr('adminPayMsgNote'));
+    return lines.join('\n');
+  }
+  // Super Admin PIN lockout (member-app pattern: 5 wrong tries lock
+  // 15 minutes). rec: { attempts, lockedUntil } (epoch ms, 0 = not
+  // locked). Stored in localStorage, keyed by the admin's uid.
+  var PIN_LOCK_MAX_ATTEMPTS = 5;
+  var PIN_LOCK_MS = 15 * 60 * 1000;
+  function pinLockAfterFail(rec, nowMs) {
+    var now = nowMs != null ? nowMs : Date.now();
+    var attempts = ((rec && rec.attempts) || 0) + 1;
+    var lockedUntil = (rec && rec.lockedUntil) || 0;
+    if (attempts >= PIN_LOCK_MAX_ATTEMPTS) lockedUntil = now + PIN_LOCK_MS;
+    return { attempts: attempts, lockedUntil: lockedUntil };
+  }
+  function pinLockStatus(rec, nowMs) {
+    var now = nowMs != null ? nowMs : Date.now();
+    var lockedUntil = (rec && rec.lockedUntil) || 0;
+    if (lockedUntil > now) return { locked: true, remainingMs: lockedUntil - now };
+    return { locked: false, remainingMs: 0 };
+  }
+
   var pure = {
     esc: esc, fmtINR: fmtINR, fmtDate: fmtDate, fmtDateTime: fmtDateTime,
     daysLeft: daysLeft, deriveState: deriveState, trialUsed: trialUsed,
     toMs: toMs, validateNewGym: validateNewGym, createErrorKey: createErrorKey,
     buildShareText: buildShareText, appUrl: APP_URL,
+    parseRupeesToPaise: parseRupeesToPaise, todayDateInput: todayDateInput,
+    dateInputToMs: dateInputToMs, parsePaymentDetails: parsePaymentDetails,
+    validatePaymentDetails: validatePaymentDetails,
+    buildPaymentReminderText: buildPaymentReminderText,
+    pinLockAfterFail: pinLockAfterFail, pinLockStatus: pinLockStatus,
+    pinLockMaxAttempts: PIN_LOCK_MAX_ATTEMPTS, pinLockMs: PIN_LOCK_MS,
     features: FEATURES.map(function (f) { return f.key; })
   };
 
@@ -421,6 +524,66 @@
     var selectedGymId = null;
     var newGymFormOpen = false; // the "New gym" form is showing
     var lastCreated = null; // {gymId, email, password, trialStart, trialEnd} of the gym just created
+    var refreshPayReminder = null; // set by showManage while the reminder is open
+
+    /* Payment details (business UPI ID + bank account) live in this
+     * browser's localStorage, not Firestore: no top-level collection is
+     * writable by a Super Admin under the current firestore.rules (only
+     * announcements are), and a new collection would need a rules
+     * redeploy. Rajendra enters them once per browser/device; the
+     * reminder message reads them from the same browser. If they are
+     * not set, the message falls back to "contact us" with
+     * utsahgym@gmail.com — never a fake UPI ID. */
+    var PAY_DETAILS_KEY = 'utsah-gym-payment-details';
+    function readPaymentDetails() {
+      var raw = null;
+      try {
+        if (typeof localStorage !== 'undefined' && localStorage.getItem) raw = localStorage.getItem(PAY_DETAILS_KEY);
+      } catch (e) { raw = null; }
+      return parsePaymentDetails(raw);
+    }
+    function savePaymentDetails(d) {
+      try {
+        if (typeof localStorage !== 'undefined' && localStorage.setItem) {
+          localStorage.setItem(PAY_DETAILS_KEY, JSON.stringify(d));
+        }
+      } catch (e) { /* storage unavailable — the form still shows the values */ }
+    }
+    /* PIN lockout state: localStorage, keyed by the signed-in admin's
+     * uid (falls back to 'anon' when Auth cannot say). The lock itself
+     * is just { attempts, lockedUntil } — no PIN, no hash, ever. */
+    var PIN_LOCK_KEY_PREFIX = 'utsah-gym-admin-pin-lock:';
+    function pinLockUid() {
+      try {
+        var u = window.Auth && typeof window.Auth.current === 'function' ? window.Auth.current() : null;
+        return (u && u.uid) || 'anon';
+      } catch (e) { return 'anon'; }
+    }
+    function readPinLock() {
+      var raw = null;
+      try {
+        if (typeof localStorage !== 'undefined' && localStorage.getItem) raw = localStorage.getItem(PIN_LOCK_KEY_PREFIX + pinLockUid());
+      } catch (e) { raw = null; }
+      if (!raw) return { attempts: 0, lockedUntil: 0 };
+      try {
+        var obj = JSON.parse(raw);
+        return { attempts: Number(obj.attempts) || 0, lockedUntil: Number(obj.lockedUntil) || 0 };
+      } catch (e) { return { attempts: 0, lockedUntil: 0 }; }
+    }
+    function savePinLock(rec) {
+      try {
+        if (typeof localStorage !== 'undefined' && localStorage.setItem) {
+          localStorage.setItem(PIN_LOCK_KEY_PREFIX + pinLockUid(), JSON.stringify(rec));
+        }
+      } catch (e) { /* ignore */ }
+    }
+    function clearPinLock() {
+      try {
+        if (typeof localStorage !== 'undefined' && localStorage.removeItem) {
+          localStorage.removeItem(PIN_LOCK_KEY_PREFIX + pinLockUid());
+        }
+      } catch (e) { /* ignore */ }
+    }
 
     function featureEnabled(gymId, key) {
       var flags = featureCache[gymId];
@@ -473,6 +636,15 @@
     function renderPin() {
       var el = screenEl();
       if (!el) return;
+      // PIN lockout (member-app pattern): 5 wrong tries lock the PIN
+      // screen for 15 minutes. The count resets on a correct PIN.
+      var lock = pinLockStatus(readPinLock(), Date.now());
+      if (lock.locked) {
+        el.innerHTML = '<div class="card"><h2>' + esc(T('admin.pinTitle')) + '</h2>' +
+          '<p class="notice">' + esc(T('adminPinLocked')) + '</p>' +
+          '<p class="muted">' + esc(T('adminPinLockedUntil')) + ' ' + esc(fmtDateTime(new Date(Date.now() + lock.remainingMs))) + '</p></div>';
+        return;
+      }
       el.innerHTML = '<div class="card"><h2>' + esc(T('admin.pinTitle')) + '</h2>' +
         '<p class="muted">' + esc(T('admin.pinNote')) + '</p>' +
         '<form id="admin-pin-form"><label class="field"><span>' + esc(T('admin.pin')) + '</span>' +
@@ -487,9 +659,16 @@
           return;
         }
         var okPin = await window.Auth.verifyAdminPin(String(pin || ''));
-        if (!okPin) { toast(T('admin.wrongPin')); return; }
+        if (!okPin) {
+          var rec = pinLockAfterFail(readPinLock(), Date.now());
+          savePinLock(rec);
+          if (pinLockStatus(rec, Date.now()).locked) renderPin(); // shows the lock message
+          else toast(T('admin.wrongPin'));
+          return;
+        }
         var superOk = await window.Auth.isSuperAdmin();
         if (!superOk) { toast(T('admin.notSuper')); return; }
+        clearPinLock();
         unlocked = true;
         render();
       });
@@ -643,6 +822,7 @@
     async function render(force) {
       var el = screenEl();
       if (!el) return;
+      refreshPayReminder = null; // the Manage view is rebuilt fresh below
       if (!unlocked) { renderPin(); return; }
       var data;
       if (!force && lastPanel && (Date.now() - lastPanelAt) < PANEL_CACHE_MS) {
@@ -661,6 +841,7 @@
       }
       var gyms = data.gyms, rows = data.rows, totals = data.totals,
           announcements = data.announcements, activity = data.activity;
+      var payDet = readPaymentDetails(); // business UPI ID + bank details (this browser)
 
       var gymRows = rows.length ? rows.map(function (r) {
         var g = r.gym;
@@ -669,6 +850,15 @@
         var sub = g.subscription || {};
         var plan = sub.plan ? sub.plan.charAt(0).toUpperCase() + sub.plan.slice(1) : '—';
         var billing = sub.billing || '';
+        // Paid-until (trial-end payment flow): the date the gym paid up
+        // to, plus the last payment amount when there is one.
+        var paidCell = '—';
+        if (sub.paidUntil) {
+          paidCell = fmtDate(toMs(sub.paidUntil));
+          if (sub.lastPayment && sub.lastPayment.amountPaise) {
+            paidCell += ' · ' + fmtINR(sub.lastPayment.amountPaise);
+          }
+        }
         return '<tr data-gym="' + esc(g.id || '') + '">' +
           '<td><strong>' + esc(g.name || g.gymName || '') + '</strong></td>' +
           '<td>' + esc(g.city || '—') + '</td>' +
@@ -676,12 +866,13 @@
           '<td>' + esc(fmtDate(r.trialStart)) + '</td>' +
           '<td>' + esc(fmtDate(r.trialEnd)) + '</td>' +
           '<td>' + esc(stateLabel(r.state)) + '</td>' +
+          '<td>' + esc(paidCell) + '</td>' +
           '<td>' + (r.left == null ? '—' : r.left) + '</td>' +
           '<td>' + r.members + '</td>' +
           '<td>' + esc(fmtINR(r.fees)) + '</td>' +
           '<td>' + esc(fmtDateTime(r.lastActive)) + '</td>' +
           '<td><button class="btn small" data-manage="' + esc(g.id || '') + '">' + esc(T('admin.setPlan')) + '</button></td></tr>';
-      }).join('') : '<tr><td colspan="11">' + esc(T('admin.noGyms')) + '</td></tr>';
+      }).join('') : '<tr><td colspan="12">' + esc(T('admin.noGyms')) + '</td></tr>';
 
       var announceHtml = announcements.length ? announcements.map(function (a) {
         var lang = (window.I18N && typeof window.I18N.getLang === 'function') ? window.I18N.getLang() : 'mr';
@@ -710,8 +901,19 @@
         '<div class="table-wrap"><table class="data-table">' +
         '<thead><tr><th>' + esc(T('admin.gym')) + '</th><th>' + esc(T('admin.city')) + '</th><th>' + esc(T('admin.plan')) + '</th>' +
         '<th>' + esc(T('admin.trialStart')) + '</th><th>' + esc(T('admin.trialEnd')) + '</th><th>' + esc(T('admin.state')) + '</th>' +
+        '<th>' + esc(T('adminPaidUntil')) + '</th>' +
         '<th>' + esc(T('admin.daysLeft')) + '</th><th>' + esc(T('admin.members')) + '</th><th>' + esc(T('admin.fees')) + '</th>' +
         '<th>' + esc(T('admin.lastActive')) + '</th><th></th></tr></thead><tbody>' + gymRows + '</tbody></table></div></div>' +
+
+        '<div class="card"><h3>' + esc(T('adminPayDetails')) + '</h3><p class="muted">' + esc(T('adminPayDetailsNote')) + '</p>' +
+        '<form id="admin-paydetails-form">' +
+        '<label>' + esc(T('adminPayeeName')) + '</label><input name="payeeName" value="' + esc(payDet.payeeName) + '" autocomplete="off">' +
+        '<label>' + esc(T('adminUpiId')) + '</label><input name="upiId" value="' + esc(payDet.upiId) + '" autocomplete="off">' +
+        '<label>' + esc(T('adminBankAccountName')) + '</label><input name="bankAccountName" value="' + esc(payDet.bankAccountName) + '" autocomplete="off">' +
+        '<label>' + esc(T('adminBankAccountNumber')) + '</label><input name="bankAccountNumber" value="' + esc(payDet.bankAccountNumber) + '" autocomplete="off" inputmode="numeric">' +
+        '<label>' + esc(T('adminBankIfsc')) + '</label><input name="bankIfsc" value="' + esc(payDet.bankIfsc) + '" autocomplete="off">' +
+        '<p class="small" data-paydetails-err style="color:#f87171;display:none"></p>' +
+        '<button type="submit" class="btn primary">' + esc(T('save')) + '</button></form></div>' +
 
         '<div id="admin-newgym">' + newGymHtml() + '</div>' +
 
@@ -769,6 +971,32 @@
       el.querySelectorAll('[data-support]').forEach(function (b) {
         b.addEventListener('click', function () { showSupportView(b.getAttribute('data-support'), rows); });
       });
+      // Payment details (business UPI ID + bank account): saved in this
+      // browser; the pre-trial-end message reads them from here.
+      var pdForm = el.querySelector('#admin-paydetails-form');
+      if (pdForm) pdForm.addEventListener('submit', function (ev) {
+        ev.preventDefault();
+        var fd = new FormData(pdForm);
+        var det = {
+          payeeName: String(fd.get('payeeName') || '').trim(),
+          upiId: String(fd.get('upiId') || '').trim(),
+          bankAccountName: String(fd.get('bankAccountName') || '').trim(),
+          bankAccountNumber: String(fd.get('bankAccountNumber') || '').trim(),
+          bankIfsc: String(fd.get('bankIfsc') || '').trim()
+        };
+        var v = validatePaymentDetails(det);
+        var errP = pdForm.querySelector('[data-paydetails-err]');
+        if (!v.ok) {
+          if (errP) { errP.textContent = T(v.error); errP.style.display = ''; }
+          return;
+        }
+        if (errP) { errP.textContent = ''; errP.style.display = 'none'; }
+        savePaymentDetails(det);
+        toast(T('adminPayDetailsSaved'));
+        // If a Manage screen with the reminder message is open, the
+        // message now has the new details.
+        if (typeof refreshPayReminder === 'function') refreshPayReminder();
+      });
       // New gym: button opens the form; the form and the success card wire
       // themselves up when render() rebuilds them (see newGymHtml).
       var newGymBtn = el.querySelector('#admin-new-gym');
@@ -825,6 +1053,36 @@
           (flags[f.key] !== false ? ' checked' : '') + '> ' + esc(T(f.label)) + '</label>';
       }).join('');
 
+      // --- Payment (trial-end payment flow, 3 Dec 2026) ---
+      var sub = g.subscription || {};
+      var planNow = sub.plan && sub.plan !== 'trial' ? sub.plan : 'starter';
+      var billingNow = sub.billing || 'monthly';
+      var customNow = sub.customPricePaise != null ? String(Math.round(Number(sub.customPricePaise) / 100)) : '';
+      var effFn = storeFn('effectivePricePaise');
+      var effNow = effFn ? effFn({ plan: planNow, billing: billingNow, customPricePaise: sub.customPricePaise }) : null;
+      var paidUntilCell = sub.paidUntil ? fmtDate(toMs(sub.paidUntil)) : '—';
+      var lastPayParts = [];
+      if (sub.lastPayment && sub.lastPayment.amountPaise) {
+        lastPayParts.push(fmtINR(sub.lastPayment.amountPaise));
+        lastPayParts.push(sub.lastPayment.method === 'bank' ? T('adminPayBank') : T('adminPayUpi'));
+        if (sub.lastPayment.paidAt) lastPayParts.push(fmtDate(toMs(sub.lastPayment.paidAt)));
+        if (sub.lastPayment.reference) lastPayParts.push(esc(sub.lastPayment.reference));
+      }
+      var lastPayCell = lastPayParts.length ? lastPayParts.join(' · ') : '—';
+      var payPlanOpts = PLANS.map(function (p) {
+        var label = p.charAt(0).toUpperCase() + p.slice(1);
+        return '<option value="' + p + '"' + (p === planNow ? ' selected' : '') + '>' + label + '</option>';
+      }).join('');
+      // Pre-trial-end WhatsApp message: shown while the gym is not paid
+      // (trial ending, or already read-only / grace) so Rajendra can
+      // copy it and send it to the owner before the trial runs out.
+      var reminderHtml = '';
+      if (row.state !== 'active') {
+        reminderHtml = '<h4>' + esc(T('adminPayMsgTitle')) + '</h4>' +
+          '<textarea id="admin-pay-msg" readonly></textarea>' +
+          '<button class="btn small" id="admin-copy-pay-msg" type="button">' + esc(T('adminCopy')) + '</button>';
+      }
+
       host.innerHTML = '<div class="card"><h3>' + esc(g.name || g.gymName || '') + ' — ' + esc(g.city || '') + '</h3>' +
         '<form id="admin-plan-form"><div class="toolbar">' +
         '<label>' + esc(T('admin.plan')) + ' <select name="plan">' + planOpts + '</select></label>' +
@@ -835,6 +1093,27 @@
         '<p class="muted">' + esc(T('admin.extendNote')) + '</p>' +
         '<div class="toolbar"><button class="btn" id="admin-extend">' + esc(T('admin.extendTrial')) + '</button> ' +
         '<button class="btn" id="admin-readonly">' + esc(isReadonly ? T('admin.removeReadonly') : T('admin.setReadonly')) + '</button></div>' +
+        '<h4>' + esc(T('adminPayTitle')) + '</h4>' +
+        '<div class="stat-row"><span>' + esc(T('adminPaidUntil')) + '</span><span>' + esc(paidUntilCell) + '</span></div>' +
+        '<div class="stat-row"><span>' + esc(T('adminLastPayment')) + '</span><span>' + lastPayCell + '</span></div>' +
+        '<form id="admin-pay-form">' +
+        '<div class="toolbar">' +
+        '<label>' + esc(T('admin.plan')) + ' <select name="plan">' + payPlanOpts + '</select></label>' +
+        '<label>' + esc(T('admin.billing')) + ' <select name="billing">' +
+        '<option value="monthly"' + (billingNow === 'monthly' ? ' selected' : '') + '>' + esc(T('admin.monthly')) + '</option>' +
+        '<option value="yearly"' + (billingNow === 'yearly' ? ' selected' : '') + '>' + esc(T('admin.yearly')) + '</option></select></label>' +
+        '</div>' +
+        '<label>' + esc(T('adminPayCustomPrice')) + '</label><input name="customPrice" inputmode="decimal" value="' + esc(customNow) + '" autocomplete="off">' +
+        '<p class="muted">' + esc(T('adminPayCustomHint')) + '</p>' +
+        '<label>' + esc(T('adminPayAmount')) + '</label><input name="amount" inputmode="decimal" required value="' + (effNow != null ? esc(String(Math.round(effNow / 100))) : '') + '" autocomplete="off">' +
+        '<label>' + esc(T('adminPayMethod')) + '</label>' +
+        '<label class="field check"><input type="radio" name="method" value="upi" checked> ' + esc(T('adminPayUpi')) + '</label>' +
+        '<label class="field check"><input type="radio" name="method" value="bank"> ' + esc(T('adminPayBank')) + '</label>' +
+        '<label>' + esc(T('adminPayReference')) + '</label><input name="reference" autocomplete="off">' +
+        '<label>' + esc(T('adminPayDate')) + '</label><input name="paidDate" type="date" value="' + esc(todayDateInput(Date.now())) + '">' +
+        '<p class="small" data-pay-err style="color:#f87171;display:none"></p>' +
+        '<button type="submit" class="btn primary">' + esc(T('adminMarkPaid')) + '</button></form>' +
+        reminderHtml +
         '<h4>' + esc(T('admin.features')) + '</h4><p class="muted">' + esc(T('admin.featuresNote')) + '</p>' +
         '<div class="feature-grid">' + featHtml + '</div></div>';
 
@@ -879,6 +1158,91 @@
           }
         });
       });
+      // --- Payment form + reminder (trial-end payment flow) ---
+      var payForm = host.querySelector('#admin-pay-form');
+      var refreshReminder = function () {
+        var ta = host.querySelector('#admin-pay-msg');
+        if (!ta) return;
+        var planSel = planNow, billingSel = billingNow;
+        var customSel = sub.customPricePaise != null ? Number(sub.customPricePaise) : null;
+        var amtSel = null;
+        if (payForm) {
+          var fd = new FormData(payForm);
+          planSel = String(fd.get('plan') || planNow);
+          billingSel = String(fd.get('billing') || billingNow);
+          if (String(fd.get('customPrice') || '').trim()) customSel = parseRupeesToPaise(fd.get('customPrice'));
+          amtSel = parseRupeesToPaise(fd.get('amount'));
+        }
+        var fn = storeFn('effectivePricePaise');
+        var eff = amtSel != null ? amtSel : (fn ? fn({ plan: planSel, billing: billingSel, customPricePaise: customSel }) : null);
+        ta.value = buildPaymentReminderText({
+          gymName: g.name || g.gymName || '',
+          amountPaise: eff,
+          trialEndMs: toMs(r.trialEnd),
+          details: readPaymentDetails(),
+          contactEmail: 'utsahgym@gmail.com'
+        }, T);
+      };
+      refreshPayReminder = refreshReminder;
+      if (payForm) {
+        var recomputeAmount = function () {
+          var fd = new FormData(payForm);
+          var planSel = String(fd.get('plan') || planNow);
+          var billingSel = String(fd.get('billing') || billingNow);
+          var customSel = String(fd.get('customPrice') || '').trim() ? parseRupeesToPaise(fd.get('customPrice')) : null;
+          var fn = storeFn('effectivePricePaise');
+          if (!fn) return;
+          var eff = fn({ plan: planSel, billing: billingSel, customPricePaise: customSel });
+          var amt = payForm.querySelector('[name="amount"]');
+          if (amt && eff != null) amt.value = String(Math.round(eff / 100));
+        };
+        ['plan', 'billing', 'customPrice'].forEach(function (n) {
+          var inp = payForm.querySelector('[name="' + n + '"]');
+          if (inp) inp.addEventListener('change', function () { recomputeAmount(); refreshReminder(); });
+        });
+        payForm.addEventListener('submit', async function (ev) {
+          ev.preventDefault();
+          var fd = new FormData(payForm);
+          var errP = payForm.querySelector('[data-pay-err]');
+          var showErr = function (key) { if (errP) { errP.textContent = key ? T(key) : ''; errP.style.display = key ? '' : 'none'; } };
+          var customPaise = parseRupeesToPaise(fd.get('customPrice'));
+          if (String(fd.get('customPrice') || '').trim() && customPaise == null) { showErr('adminPayInvalidPrice'); return; }
+          var amountPaise = parseRupeesToPaise(fd.get('amount'));
+          if (amountPaise == null) { showErr('adminPayInvalidAmount'); return; }
+          var paidAtMs = dateInputToMs(fd.get('paidDate'));
+          if (paidAtMs == null) paidAtMs = Date.now();
+          var submitBtn = payForm.querySelector('[type="submit"]');
+          if (submitBtn) submitBtn.disabled = true;
+          try {
+            // Custom price first, so the payment record matches the
+            // price on the gym; then the payment itself.
+            var setCustom = storeFn('setCustomPrice');
+            if (setCustom) await setCustom(gymId, customPaise);
+            var markPaid = storeFn('markPaid');
+            if (!markPaid) throw new Error('Store.markPaid unavailable');
+            await markPaid(gymId, {
+              plan: String(fd.get('plan') || planNow),
+              billing: String(fd.get('billing') || billingNow),
+              amountPaise: amountPaise,
+              method: String(fd.get('method') || 'upi'),
+              reference: String(fd.get('reference') || ''),
+              paidAtMs: paidAtMs
+            });
+            showErr(null);
+            toast(T('adminPayDone'));
+            render(true); // force fresh data — the list now shows paid-until
+          } catch (err) {
+            toast(T('admin.storeMissing'));
+            if (submitBtn) submitBtn.disabled = false;
+          }
+        });
+      }
+      var copyMsgBtn = host.querySelector('#admin-copy-pay-msg');
+      if (copyMsgBtn) copyMsgBtn.addEventListener('click', function () {
+        var ta = document.getElementById('admin-pay-msg');
+        copyText(ta ? ta.value : '', 'admin-pay-msg');
+      });
+      refreshReminder();
       host.scrollIntoView({ behavior: 'smooth', block: 'start' });
     }
 

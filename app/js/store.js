@@ -39,9 +39,13 @@ import {
   RECEIPT_PREFIX,
   INVOICE_PREFIX,
   RESTORE_WINDOW_DAYS,
+  PRICES,
 } from "./config.js";
 
 export const DAY_MS = 86400000;
+// One billing cycle, in ms. Monthly = 30 days, yearly = 365 days — the
+// paid-until date a "Mark paid" records (see markPaid / paidUntilFor).
+export const BILLING_CYCLE_MS = { monthly: 30 * DAY_MS, yearly: 365 * DAY_MS };
 
 // --- Pure helpers (no adapter needed; unit-tested in tests/run-tests.js) ----
 
@@ -133,6 +137,43 @@ export function trialState(gym, nowMs = Date.now()) {
 /** True when the gym may not take fees / make changes (derived, no job). */
 export function isReadOnly(gym, nowMs = Date.now()) {
   return trialState(gym, nowMs).state === "read-only";
+}
+
+/**
+ * Platform subscription pricing (trial-end payment flow, 3 Dec 2026).
+ * All amounts in paise; null means "no price" (trial plan / unknown plan).
+ *
+ * planPricePaise(plan, billing) — the standard price from config.js
+ * (Starter ₹499 / Growth ₹999 / Pro ₹1,999 monthly; yearly = 10 months).
+ * effectivePricePaise(sub) — what a gym actually owes for one billing
+ * cycle: the Super Admin's custom monthly price wins when set (yearly
+ * bills 10x the custom monthly price, same "pay 10, get 2 free" rule);
+ * otherwise the standard price for the plan + billing.
+ * paidUntilFor(paidAtMs, billing, existingPaidUntilMs) — the paid-until
+ * date for a payment: one cycle from the payment date, or from the
+ * current paid-until when that is still in the future (an early renewal
+ * extends the paid period instead of cutting it short).
+ */
+export function planPricePaise(plan, billing) {
+  const p = PRICES[plan];
+  if (!p) return null;
+  return billing === "yearly" ? p.yearlyPaise : p.monthlyPaise;
+}
+export function effectivePricePaise(sub) {
+  if (!sub) return null;
+  const custom = Number(sub.customPricePaise);
+  if (Number.isFinite(custom) && custom > 0) {
+    return sub.billing === "yearly" ? Math.round(custom * 10) : Math.round(custom);
+  }
+  return planPricePaise(sub.plan, sub.billing);
+}
+export function paidUntilFor(paidAtMs, billing, existingPaidUntilMs) {
+  const paidAt = Number(paidAtMs);
+  if (!Number.isFinite(paidAt) || paidAt <= 0) return null;
+  const cycle = BILLING_CYCLE_MS[billing === "yearly" ? "yearly" : "monthly"];
+  const existing = Number(existingPaidUntilMs);
+  const base = Number.isFinite(existing) && existing > paidAt ? existing : paidAt;
+  return base + cycle;
 }
 
 /** Member status derived from plan dates + due balance (spec §6.3). */
@@ -1094,11 +1135,91 @@ export function createStore(f, getActor) {
     const gym = await getGym(gymId);
     if (!gym) throw new Error("GYM_NOT_FOUND");
     if (!["starter", "growth", "pro"].includes(plan)) throw new Error("UNKNOWN_PLAN");
+    // Preserve the payment record (custom price, paid-until, last
+    // payment): setPlan only changes plan/billing/status — it must never
+    // wipe what was already paid. (Before 3 Dec 2026 it replaced the
+    // whole subscription map.)
+    const sub = { ...(gym.subscription || {}), plan, status: "active", billing: billing || "monthly" };
     await f.updateDoc(gymDocRef(gymId), {
-      subscription: { plan, status: "active", billing: billing || "monthly" },
+      subscription: sub,
       updatedAt: f.now(),
     });
     await writeLog(gymId, "subscription", "set-plan", `Plan set to ${plan} (${billing || "monthly"})`, gym.subscription, { plan, status: "active" });
+  }
+
+  /**
+   * Custom monthly price for ONE gym (area-wise flexibility, Super Admin
+   * only). customPricePaise is integer paise, or null/empty to clear it
+   * and go back to the plan's standard price. Stored as
+   * subscription.customPricePaise — inside the subscription map, so the
+   * Firestore owner-update rule (whole-map equality) keeps owners from
+   * changing it, and no rules change is needed. Returns the new
+   * subscription map.
+   */
+  async function setCustomPrice(gymId, customPricePaise) {
+    const gym = await getGym(gymId);
+    if (!gym) throw new Error("GYM_NOT_FOUND");
+    let custom = null;
+    if (customPricePaise != null && customPricePaise !== "") {
+      custom = Number(customPricePaise);
+      if (!Number.isInteger(custom) || custom <= 0) throw new Error("INVALID_CUSTOM_PRICE");
+    }
+    const sub = { ...(gym.subscription || {}) };
+    if (custom == null) delete sub.customPricePaise;
+    else sub.customPricePaise = custom;
+    await f.updateDoc(gymDocRef(gymId), { subscription: sub, updatedAt: f.now() });
+    await writeLog(gymId, "subscription", "set-custom-price",
+      custom == null
+        ? "Custom price cleared (standard plan price applies)"
+        : `Custom monthly price set: ₹${paiseToRupees(custom)}`,
+      gym.subscription, sub);
+    return sub;
+  }
+
+  /**
+   * Record a manual platform payment (UPI / bank transfer — the only two
+   * methods for now; Razorpay comes later, with KYC). Super Admin only.
+   * opts: { plan, billing, amountPaise, method: 'upi'|'bank',
+   *         reference (optional), paidAtMs (optional, defaults to now) }.
+   * Sets subscription to 'active' with paidUntil = one billing cycle
+   * from the payment date (or from the current paid-until when that is
+   * still in the future — an early renewal extends, never shortens), and
+   * stores the payment itself as subscription.lastPayment
+   * { amountPaise, method, reference, paidAt }. The custom price, if
+   * any, is preserved. This is what lifts a read-only gym back to
+   * active after its trial ended. Returns { subscription, paidUntil }.
+   */
+  async function markPaid(gymId, opts) {
+    const gym = await getGym(gymId);
+    if (!gym) throw new Error("GYM_NOT_FOUND");
+    const o = opts || {};
+    if (!["starter", "growth", "pro"].includes(o.plan)) throw new Error("UNKNOWN_PLAN");
+    const billing = o.billing === "yearly" ? "yearly" : "monthly";
+    if (!["upi", "bank"].includes(o.method)) throw new Error("UNKNOWN_PAYMENT_METHOD");
+    const amount = Number(o.amountPaise);
+    if (!Number.isInteger(amount) || amount <= 0) throw new Error("INVALID_PAYMENT_AMOUNT");
+    const paidAtRaw = Number(o.paidAtMs);
+    const paidAtMs = Number.isFinite(paidAtRaw) && paidAtRaw > 0 ? paidAtRaw : f.now();
+    const existingUntil = toMs((gym.subscription || {}).paidUntil);
+    const paidUntil = paidUntilFor(paidAtMs, billing, existingUntil);
+    const sub = {
+      ...(gym.subscription || {}),
+      plan: o.plan,
+      billing,
+      status: "active",
+      paidUntil: f.timestamp(paidUntil),
+      lastPayment: {
+        amountPaise: amount,
+        method: o.method,
+        reference: String(o.reference || "").trim(),
+        paidAt: f.timestamp(paidAtMs),
+      },
+    };
+    await f.updateDoc(gymDocRef(gymId), { subscription: sub, updatedAt: f.now() });
+    await writeLog(gymId, "subscription", "mark-paid",
+      `Payment recorded: ₹${paiseToRupees(amount)} via ${o.method}, paid until ${formatDateIN(paidUntil)}`,
+      gym.subscription, sub);
+    return { subscription: sub, paidUntil };
   }
 
   async function setFeature(gymId, key, value) {
@@ -1678,6 +1799,7 @@ export function createStore(f, getActor) {
     // subscription & Super Admin
     getSubscription, extendTrial, setPlan, setFeature,
     getFeatures, getFeature, setReadOnly, setGymReadOnly: setReadOnly,
+    setCustomPrice, markPaid, planPricePaise, effectivePricePaise, paidUntilFor,
     listGyms, getGymUsage, getGymData, getGymSupportData: getGymData,
     requestSupportConsent,
     // platform announcements

@@ -82,7 +82,7 @@
     loadDemo: { mr: 'नमुना माहिती भरा', hi: 'नमूना जानकारी भरें', en: 'Load sample data' },
     clearDemo: { mr: 'नमुना माहिती काढा', hi: 'नमूना जानकारी हटाएं', en: 'Clear sample data' },
     // Read-only / trial
-    readOnlyBanner: { mr: 'ट्रायल संपली आहे. फी घेणं बंद आहे. पैसे भरण्यासाठी प्लॅन निवडा.', hi: 'ट्रायल खत्म हो गई है। फीस लेना बंद है। भुगतान के लिए प्लान चुनें।', en: 'Trial has ended. Fee collection is blocked. Choose a plan to pay and continue.' },
+    readOnlyBanner: { mr: 'ट्रायल संपली आहे. फी घेणं बंद आहे.', hi: 'ट्रायल खत्म हो गई है। फीस लेना बंद है।', en: 'Trial has ended. Fee collection is blocked.' },
     trialEnds: { mr: 'ट्रायल संपते', hi: 'ट्रायल खत्म होती है', en: 'Trial ends' },
     trialDaysLeft: { mr: 'ट्रायलचे दिवस शिल्लक', hi: 'ट्रायल के दिन बाकी', en: 'Trial days left' },
     // Home
@@ -331,7 +331,42 @@
     adminShareEmail: { mr: 'ईमेल', hi: 'ईमेल', en: 'Email' },
     adminSharePassword: { mr: 'तात्पुरता पासवर्ड', hi: 'अस्थायी पासवर्ड', en: 'Temporary password' },
     adminShareNote: { mr: 'पहिल्यांदा साइन इन केल्यावर पासवर्ड बदला.', hi: 'पहली बार साइन इन करने के बाद पासवर्ड बदलें।', en: 'Please change the password after your first sign-in.' },
-    planNameShown: { mr: 'प्लॅनचं नाव', hi: 'प्लान का नाम', en: 'Plan name' }
+    planNameShown: { mr: 'प्लॅनचं नाव', hi: 'प्लान का नाम', en: 'Plan name' },
+    // Trial-end payment flow (Super Admin panel) — 3 Dec 2026
+    adminPayTitle: { mr: 'पेमेंट', hi: 'भुगतान', en: 'Payment' },
+    adminPaidUntil: { mr: 'भरणा मुदत', hi: 'भुगतान अवधि', en: 'Paid until' },
+    adminLastPayment: { mr: 'शेवटचं पेमेंट', hi: 'आखिरी भुगतान', en: 'Last payment' },
+    adminPayCustomPrice: { mr: 'वेगळी मासिक किंमत (₹)', hi: 'अलग मासिक कीमत (₹)', en: 'Custom monthly price (₹)' },
+    adminPayCustomHint: { mr: 'रिकामं ठेवलं तर प्लॅनची नेहमीची किंमत लागेल.', hi: 'खाली छोड़ें तो प्लान की सामान्य कीमत लगेगी।', en: 'Leave blank to use the plan’s standard price.' },
+    adminPayAmount: { mr: 'रक्कम (₹)', hi: 'रकम (₹)', en: 'Amount (₹)' },
+    adminPayMethod: { mr: 'पैसे कसे मिळाले', hi: 'भुगतान कैसे मिला', en: 'How was it paid' },
+    adminPayUpi: { mr: 'यूपीआय', hi: 'यूपीआई', en: 'UPI' },
+    adminPayBank: { mr: 'बँक ट्रान्सफर', hi: 'बैंक ट्रांसफर', en: 'Bank transfer' },
+    adminPayReference: { mr: 'संदर्भ / व्यवहार नोंद', hi: 'संदर्भ / लेन-देन नोट', en: 'Reference / transaction note' },
+    adminPayDate: { mr: 'पैसे मिळाल्याची तारीख', hi: 'भुगतान मिलने की तारीख', en: 'Payment date' },
+    adminMarkPaid: { mr: 'पैसे मिळाले म्हणून नोंदवा', hi: 'भुगतान मिला दर्ज करें', en: 'Mark paid' },
+    adminPayDone: { mr: 'पेमेंट नोंदवलं.', hi: 'भुगतान दर्ज किया गया।', en: 'Payment recorded.' },
+    adminPayInvalidAmount: { mr: 'बरोबर रक्कम टाका.', hi: 'सही रकम डालें।', en: 'Enter a valid amount.' },
+    adminPayInvalidPrice: { mr: 'वेगळी किंमत बरोबर टाका.', hi: 'अलग कीमत सही डालें।', en: 'Enter a valid custom price.' },
+    adminPayDetails: { mr: 'पेमेंटचे तपशील', hi: 'भुगतान के विवरण', en: 'Payment details' },
+    adminPayDetailsNote: { mr: 'हे तपशील जिमला पाठवायच्या संदेशात येतील.', hi: 'ये विवरण जिम को भेजे जाने वाले संदेश में आएँगे।', en: 'These details appear in the message sent to gyms.' },
+    adminPayeeName: { mr: 'पैसे मिळवणाऱ्याचं नाव', hi: 'पैसे पाने वाले का नाम', en: 'Payee name' },
+    adminUpiId: { mr: 'यूपीआय आयडी', hi: 'यूपीआई आईडी', en: 'UPI ID' },
+    adminBankAccountName: { mr: 'बँक खातेदाराचं नाव', hi: 'बैंक खाताधारक का नाम', en: 'Bank account name' },
+    adminBankAccountNumber: { mr: 'बँक खाते क्रमांक', hi: 'बैंक खाता संख्या', en: 'Bank account number' },
+    adminBankIfsc: { mr: 'आयएफएससी', hi: 'आईएफएससी', en: 'IFSC' },
+    adminPayDetailsSaved: { mr: 'पेमेंटचे तपशील जतन झाले.', hi: 'भुगतान के विवरण सहेजे गए।', en: 'Payment details saved.' },
+    adminPayDetailsNeedOne: { mr: 'यूपीआय आयडी किंवा बँक खाते क्रमांक — एक तरी टाका.', hi: 'यूपीआई आईडी या बैंक खाता संख्या — कम से कम एक डालें।', en: 'Enter a UPI ID or a bank account number.' },
+    adminPayMsgTitle: { mr: 'ट्रायल संपण्याआधीचा संदेश', hi: 'ट्रायल खत्म होने से पहले का संदेश', en: 'Pre-trial-end message' },
+    adminPayMsgIntro: { mr: 'नमस्कार! तुमच्या जिमची Utsah Gym फी भरण्याची वेळ आली आहे.', hi: 'नमस्कार! आपकी जिम की Utsah Gym फीस भरने का समय आ गया है।', en: 'Hello! It is time to pay your gym’s Utsah Gym fee.' },
+    adminPayMsgDue: { mr: 'शेवटची तारीख', hi: 'आखिरी तारीख', en: 'Due date' },
+    adminPayMsgBank: { mr: 'बँक खाते', hi: 'बैंक खाता', en: 'Bank account' },
+    adminPayMsgContact: { mr: 'पैसे भरण्यासाठी संपर्क करा', hi: 'भुगतान के लिए संपर्क करें', en: 'To pay, contact' },
+    adminPayMsgNote: { mr: 'पैसे भरल्यावर तुमची जिम पुन्हा सुरू होईल.', hi: 'भुगतान के बाद आपकी जिम फिर शुरू हो जाएगी।', en: 'Your gym will restart once the payment is made.' },
+    adminPinLocked: { mr: '५ वेळा चुकीचा पिन — पिन १५ मिनिटांसाठी बंद आहे.', hi: '५ बार गलत पिन — पिन १५ मिनट के लिए बंद है।', en: 'Wrong PIN 5 times — the PIN is locked for 15 minutes.' },
+    adminPinLockedUntil: { mr: 'पुन्हा प्रयत्न करा', hi: 'फिर से कोशिश करें', en: 'Try again after' },
+    readOnlyBannerDue: { mr: 'देय रक्कम', hi: 'देय राशि', en: 'Amount due' },
+    readOnlyBannerContact: { mr: 'पैसे भरण्यासाठी Utsah Gym ला संपर्क करा', hi: 'भुगतान के लिए Utsah Gym से संपर्क करें', en: 'To pay, contact Utsah Gym at' }
   };
 
   var DICT3 = {
