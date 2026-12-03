@@ -538,6 +538,12 @@
     }
 
     var state = { tab: 'all', query: '', templates: null };
+    // Same cache pattern as admin.js: a language switch re-renders from
+    // this instead of waiting on Firestore again. Keyed by tab, because
+    // the list is fetched per tab.
+    var lastList = {};
+    var lastListAt = {};
+    var LIST_CACHE_MS = 60000; // 1 minute
 
     function sourceLabel(src) {
       var map = {
@@ -567,15 +573,27 @@
       return merged;
     }
 
-    async function render() {
+    async function loadList(tab) {
+      return await call('listEnquiries', tab) || [];
+    }
+
+    async function render(force) {
       var el = screenEl();
       if (!el) return;
       var list = [];
-      try {
-        list = await call('listEnquiries', state.tab) || [];
-      } catch (e) {
-        el.innerHTML = '<div class="card"><h2>' + esc(T('crm.title')) + '</h2><p>' + esc(T('crm.storeMissing')) + '</p></div>';
-        return;
+      if (!force && lastList[state.tab] && (Date.now() - (lastListAt[state.tab] || 0)) < LIST_CACHE_MS) {
+        // Language switch / quick revisit: rebuild the labels from the
+        // cached list, instantly, in the current language.
+        list = lastList[state.tab];
+      } else {
+        try {
+          list = await loadList(state.tab);
+          lastList[state.tab] = list;
+          lastListAt[state.tab] = Date.now();
+        } catch (e) {
+          el.innerHTML = '<div class="card"><h2>' + esc(T('crm.title')) + '</h2><p>' + esc(T('crm.storeMissing')) + '</p></div>';
+          return;
+        }
       }
       // Client-side tab filter as well, so tabs stay correct whatever Store returns.
       var filtered = tabFilter(list, state.tab);
@@ -736,7 +754,7 @@
         try {
           await call('saveEnquiry', data);
           toast(T('crm.saved'));
-          render();
+          render(true); // force fresh data — the list just changed
         } catch (err) { toast(T('crm.storeMissing')); }
       });
     }
@@ -773,7 +791,7 @@
         try {
           await call('convertEnquiry', e.id);
           toast(T('crm.converted'));
-          render();
+          render(true); // force fresh data — the list just changed
         } catch (err) { toast(T('crm.storeMissing')); }
       });
     }

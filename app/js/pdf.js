@@ -85,7 +85,7 @@
       ['Plan', String(p.planName || p.plan || '')],
       ['Mode', String(p.mode || '')],
       ['Plan amount', inr(p.amountPaise)],
-      ['Discount', inr(p.discountPaise || 0)],
+      ['Discount' + (p.discountReason ? ' (' + String(p.discountReason).slice(0, 30) + ')' : ''), inr(p.discountPaise || 0)],
       ['Paid', inr(p.paidPaise != null ? p.paidPaise : p.amountPaise)],
       ['Balance', inr(p.duePaise != null ? p.duePaise : (p.balancePaise || 0))]
     ], y);
@@ -98,47 +98,127 @@
     return doc;
   }
 
-  /* invoice(invoice, gym) — Worker C calls PDF.invoice.
-   * invoice: { no, date, billTo, items:[{desc, qty, ratePaise}], totalPaise,
-   *   gstPaise, gstin, notes } */
-  function invoice(inv, gym) {
+  /* Indian state codes (GST state codes, as used in Rule 46(e)/(n)).
+   * 25 (Daman and Diu) and 28 (Andhra Pradesh, pre-division) are
+   * discontinued and are not in the map. */
+  var STATE_CODES = {
+    'Jammu and Kashmir': '01', 'Himachal Pradesh': '02', 'Punjab': '03',
+    'Chandigarh': '04', 'Uttarakhand': '05', 'Haryana': '06', 'Delhi': '07',
+    'Rajasthan': '08', 'Uttar Pradesh': '09', 'Bihar': '10', 'Sikkim': '11',
+    'Arunachal Pradesh': '12', 'Nagaland': '13', 'Manipur': '14',
+    'Mizoram': '15', 'Tripura': '16', 'Meghalaya': '17', 'Assam': '18',
+    'West Bengal': '19', 'Jharkhand': '20', 'Odisha': '21',
+    'Chhattisgarh': '22', 'Madhya Pradesh': '23', 'Gujarat': '24',
+    'Dadra and Nagar Haveli and Daman and Diu': '26', 'Maharashtra': '27',
+    'Karnataka': '29', 'Goa': '30', 'Lakshadweep': '31', 'Kerala': '32',
+    'Tamil Nadu': '33', 'Puducherry': '34',
+    'Andaman and Nicobar Islands': '35', 'Telangana': '36',
+    'Andhra Pradesh': '37', 'Ladakh': '38'
+  };
+  function stateCode(name) { return STATE_CODES[String(name || '')] || ''; }
+  function num(v) { return Number(v) || 0; }
+
+  /* invoice(invoice, settings) — GST screen calls PDF.invoice(inv, settings).
+   * Stored invoice shape (Store.createInvoice): { invoiceNo, date/createdAt,
+   *   memberName, recipientAddress, description, sac, taxRate,
+   *   taxable/taxablePaise, cgst/cgstPaise, sgst/sgstPaise, igst/igstPaise,
+   *   totalPaise, placeOfSupply, isInterState, reverseCharge, branchCode }.
+   * settings: { legalName, address, gstin, state, taxRate, sac }.
+   * Renders the government standard contents (CGST Rules, Rule 46):
+   * supplier name/address/GSTIN, invoice no. + date, recipient (+ address
+   * and state code when the value is Rs. 50,000 or more, Rule 46(e)),
+   * SAC, description, taxable value, tax rate with CGST/SGST/IGST amounts,
+   * total, place of supply (+ state code for inter-State), reverse charge,
+   * signature block. No QR/IRN: e-invoicing (Rule 48(4)) applies only
+   * above the e-invoice threshold, which a starting gym is below.
+   * Same jsPDF limit as receipts: Devanagari text comes out blank inside
+   * the PDF, so this renders in English/Latin + Rs. + digits only. */
+  function invoice(inv, settings) {
     var C = jsPDFClass();
     if (!C) return null;
     var v = inv || {};
+    var s = settings || {};
     var doc = new C({ unit: 'mm', format: 'a4' });
-    var y = header(doc, gym || {}, 'Tax Invoice');
-    y = rows(doc, [
-      ['Invoice No.', String(v.no || v.invoiceNo || '')],
-      ['Date', ddmmyyyy(v.date || v.createdAt || new Date())],
-      ['Billed To', String(v.billTo || '')]
-    ], y);
+    var supplier = {
+      name: s.legalName || s.gymName || v.supplierName || 'Utsah Gym',
+      email: s.email || '',
+      gstin: s.gstin || v.gstin || ''
+    };
+    var y = header(doc, supplier, 'Tax Invoice');
+    var taxable = num(v.taxablePaise != null ? v.taxablePaise : v.taxable);
+    var cgst = num(v.cgstPaise != null ? v.cgstPaise : v.cgst);
+    var sgst = num(v.sgstPaise != null ? v.sgstPaise : v.sgst);
+    var igst = num(v.igstPaise != null ? v.igstPaise : v.igst);
+    var total = num(v.totalPaise != null ? v.totalPaise : v.total);
+    var rate = Number(v.taxRate != null ? v.taxRate : s.taxRate) || 0;
+    var place = String(v.placeOfSupply || '');
+    var isInter = !!v.isInterState || (place !== '' && place !== (s.state || ''));
+    var code = place ? stateCode(place) : '';
+
+    doc.setFontSize(12);
+    function field(label, value) {
+      // Label on the left, value wrapped on the right (addresses are long).
+      var lines = [''];
+      var text = String(value == null ? '' : value);
+      if (doc.splitTextToSize) {
+        try { lines = doc.splitTextToSize(text, 110) || ['']; } catch (e) { lines = [text]; }
+      } else { lines = [text]; }
+      doc.setFont('helvetica', 'normal');
+      doc.text(label, 14, y);
+      doc.setFont('helvetica', 'bold');
+      lines.forEach(function (ln, i) { doc.text(ln, 196, y + i * 7, { align: 'right' }); });
+      y += Math.max(8, lines.length * 7);
+    }
+    field('Supplier', supplier.name);
+    if (s.address || v.supplierAddress) field('Supplier address', String(s.address || v.supplierAddress || ''));
+    field('Supplier GSTIN', supplier.gstin);
+    field('Invoice No.', String(v.invoiceNo || v.no || ''));
+    field('Date', ddmmyyyy(v.date || v.createdAt || new Date()));
+    field('Billed To', String(v.memberName || v.billTo || ''));
+    // Rule 46(e): unregistered recipient, Rs. 50,000 or more — name and
+    // address of the recipient, delivery address, state name and code.
+    if (v.recipientAddress) field('Recipient address', String(v.recipientAddress));
+    if (place) field('Place of supply', place + (isInter && code ? ' (' + code + ')' : ''));
+    field('SAC', String(v.sac || s.sac || ''));
+
     y += 4;
     doc.setFont('helvetica', 'bold');
+    doc.setFontSize(12);
     doc.text('Description', 14, y);
     doc.text('Amount', 196, y, { align: 'right' });
     y += 7;
     doc.setFont('helvetica', 'normal');
-    (v.items || []).forEach(function (it) {
-      doc.text(String(it.desc || it.description || ''), 14, y);
-      var amt = it.amountPaise != null ? it.amountPaise : (Number(it.qty || 1) * Number(it.ratePaise || 0));
-      doc.text(inr(amt), 196, y, { align: 'right' });
-      y += 8;
-    });
+    var desc = String(v.description || 'Gym membership fee');
+    var descLines = doc.splitTextToSize ? doc.splitTextToSize(desc, 150) : [desc];
+    descLines.forEach(function (ln) { doc.text(ln, 14, y); y += 7; });
+    doc.text(inr(total), 196, y - 7, { align: 'right' });
     y += 2;
-    if (v.gstPaise) {
-      doc.text('GST', 14, y);
-      doc.text(inr(v.gstPaise), 196, y, { align: 'right' });
+    doc.text('Taxable value', 14, y);
+    doc.text(inr(taxable), 196, y, { align: 'right' });
+    y += 8;
+    if (isInter) {
+      doc.text('IGST @ ' + rate + '%', 14, y);
+      doc.text(inr(igst), 196, y, { align: 'right' });
+      y += 8;
+    } else {
+      doc.text('CGST @ ' + (rate / 2) + '%', 14, y);
+      doc.text(inr(cgst), 196, y, { align: 'right' });
+      y += 8;
+      doc.text('SGST @ ' + (rate / 2) + '%', 14, y);
+      doc.text(inr(sgst), 196, y, { align: 'right' });
       y += 8;
     }
     doc.setFont('helvetica', 'bold');
     doc.text('Total', 14, y);
-    doc.text(inr(v.totalPaise || 0), 196, y, { align: 'right' });
-    if (v.notes) {
-      y += 10;
-      doc.setFont('helvetica', 'normal');
-      doc.text(String(v.notes), 14, y);
-    }
-    footer(doc, gym || {});
+    doc.text(inr(total), 196, y, { align: 'right' });
+    y += 12;
+    doc.setFont('helvetica', 'normal');
+    doc.text('Reverse charge: ' + (v.reverseCharge ? 'Yes' : 'No'), 14, y);
+    y += 14;
+    doc.text('For ' + supplier.name + ',', 14, y);
+    y += 12;
+    doc.text('Authorised Signatory', 14, y);
+    footer(doc, supplier);
     return doc;
   }
 

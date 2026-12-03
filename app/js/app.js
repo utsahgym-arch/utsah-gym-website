@@ -507,6 +507,58 @@
     return '<div class="stat"><div class="num">' + esc(num) + '</div><div class="lbl">' + esc(label) + '</div></div>';
   }
 
+  /* Logo downscale: the gym logo is stored as a base64 data URL inside
+   * the gym document, which Firestore caps at 1 MB. A phone photo can be
+   * several MB, so downscale on the client before storing: longest side
+   * 512 px, JPEG quality 0.8 (a PNG stays PNG while it stays small). If
+   * the result is still over ~700 KB, shrink again until it fits or the
+   * image is 256 px — then refuse with a clear message. Files already
+   * under 500 KB are stored exactly as picked (no re-encoding). */
+  var LOGO_MAX_DIM = 512;
+  var LOGO_MAX_BYTES = 700 * 1024; // data-URL length; ~525 KB of bytes
+  var LOGO_FAST_PATH_BYTES = 500 * 1024;
+  function logoTargetSize(w, h, maxDim) {
+    if (w <= maxDim && h <= maxDim) return { w: w, h: h };
+    var s = maxDim / Math.max(w, h);
+    return { w: Math.max(1, Math.round(w * s)), h: Math.max(1, Math.round(h * s)) };
+  }
+  function downscaleImageDataUrl(file, cb) {
+    // cb(err, dataUrl|null): dataUrl is the downscaled image, or null
+    // when the image could not be shrunk enough (caller shows a message).
+    if (typeof global.FileReader === 'undefined' || typeof global.Image === 'undefined' || typeof global.document === 'undefined') { cb(new Error('unsupported')); return; }
+    var r = new global.FileReader();
+    r.onerror = function () { cb(new Error('read')); };
+    r.onload = function () {
+      var img = new global.Image();
+      img.onerror = function () { cb(new Error('decode')); };
+      img.onload = function () {
+        var size = logoTargetSize(img.naturalWidth || img.width, img.naturalHeight || img.height, LOGO_MAX_DIM);
+        var out = render(size.w, size.h);
+        var guard = 0;
+        while (out && out.length > LOGO_MAX_BYTES && size.w > 256 && size.h > 256 && guard < 3) {
+          size = logoTargetSize(size.w, size.h, Math.floor(Math.max(size.w, size.h) * 0.7));
+          out = render(size.w, size.h);
+          guard++;
+        }
+        cb(null, out && out.length <= LOGO_MAX_BYTES ? out : null);
+        function render(w, h) {
+          var c = global.document.createElement('canvas');
+          c.width = w; c.height = h;
+          var ctx = c.getContext('2d');
+          if (!ctx) return null;
+          ctx.drawImage(img, 0, 0, w, h);
+          var isPng = (file.type || '') === 'image/png';
+          var url = c.toDataURL(isPng ? 'image/png' : 'image/jpeg', 0.8);
+          // A photo saved as PNG can still be huge; fall back to JPEG.
+          if (isPng && url.length > LOGO_MAX_BYTES) url = c.toDataURL('image/jpeg', 0.8);
+          return url;
+        }
+      };
+      img.src = r.result;
+    };
+    r.readAsDataURL(file);
+  }
+
   /* ---------- settings screen ----------
    * Settings doc (gyms/{gymId}/settings/general) holds: expiringSoonDays,
    * closingTime, receiptFooter, gstin, language, theme. Saved via
@@ -562,9 +614,18 @@
         fileInput.addEventListener('change', function () {
           var f = fileInput.files && fileInput.files[0];
           if (!f) return;
-          var r = new global.FileReader();
-          r.onload = function () { logoData = r.result; };
-          r.readAsDataURL(f);
+          // Small files: store exactly as picked. Large files: downscale
+          // first, so the stored value stays under the 1 MB doc limit.
+          if (f.size && f.size <= LOGO_FAST_PATH_BYTES) {
+            var r = new global.FileReader();
+            r.onload = function () { logoData = r.result; };
+            r.readAsDataURL(f);
+            return;
+          }
+          downscaleImageDataUrl(f, function (err, url) {
+            if (err || !url) { logoData = null; fileInput.value = ''; toast(t('logoTooLarge')); return; }
+            logoData = url;
+          });
         });
         el.querySelector('#settingsForm').addEventListener('submit', function (ev) {
           ev.preventDefault();
@@ -672,6 +733,8 @@
     renderBanners: renderBanners,
     refreshNav: refreshNav,
     checkSuperAdmin: checkSuperAdmin,
+    logoTargetSize: logoTargetSize,
+    downscaleImageDataUrl: downscaleImageDataUrl,
     currentUser: currentUser,
     missingStoreFns: missingStoreFns,
     currentScreen: function () { return currentScreen; },

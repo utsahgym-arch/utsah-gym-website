@@ -72,6 +72,14 @@ export function fyFor(ms) {
   return `${y - 1}-${String(y % 100).padStart(2, "0")}`;
 }
 
+/**
+ * Two-digit financial-year start, e.g. "26" for FY 2026-27.
+ * Mirrors the UI helper in app/js/gst.js (fyShort) — keep them in sync.
+ */
+export function fyShort(ms) {
+  return fyFor(ms).slice(2, 4);
+}
+
 export function paiseToRupees(paise) {
   return Math.round((Number(paise) || 0) / 100);
 }
@@ -477,6 +485,7 @@ export function createStore(f, getActor) {
         planName: plan ? plan.name : "",
         amountPaise,
         discountPaise,
+        discountReason: input.discountReason || "",
         paidPaise,
         duePaise,
         mode: input.mode || "Cash",
@@ -1194,20 +1203,28 @@ export function createStore(f, getActor) {
 
   async function createInvoice(gymId, data) {
     await requireWritableGym(gymId);
+    // No GSTIN yet: a tax invoice without a GSTIN is not a valid tax
+    // invoice (CA's instruction — registration is pending until the
+    // business reaches the prescribed turnover limit). Plain fee receipts
+    // are unaffected: they go through collectFee, not here.
+    const settings = (await getSettings(gymId)) || {};
+    if (!String(settings.gstin || "").trim()) throw new Error("GSTIN_NOT_SET");
     const now = f.now();
     const totalPaise = Number(data.totalPaise) || 0;
     const taxRate = Number(data.taxRate) || 18;
     const isInterState = !!data.isInterState;
     const taxPaise = Math.round((totalPaise * taxRate) / (100 + taxRate));
     // Invoice number series per branch + financial year, as the GST screen
-    // shows it: UG/<BRANCH>/<FY>/NNNN (e.g. UG/MAIN/2026-27/0001). The
-    // counter is per branch + FY inside meta/counters, so two branches
-    // (or two FYs) never share a sequence. Mirrors invoiceNumber() in
-    // app/js/gst.js — keep them in sync.
+    // shows it: UG/<BRANCH max 4>/<YY>/NNNN (e.g. UG/MAIN/26/0001, max 15
+    // characters — inside Rule 46(b)'s 16-character limit). The counter is
+    // per branch + FY inside meta/counters, so two branches (or two FYs)
+    // never share a sequence. Mirrors invoiceNumber() in app/js/gst.js —
+    // keep them in sync.
     const branchCode = String(data.branchCode || "MAIN")
       .toUpperCase()
-      .replace(/[^A-Z0-9]/g, "") || "MAIN";
-    const fy = fyFor(now);
+      .replace(/[^A-Z0-9]/g, "")
+      .slice(0, 4) || "MAIN";
+    const fy = fyShort(now);
     const counterField = `invoiceSeq_${branchCode}_${fy}`;
     const invoiceNo = await f.runTransaction(async (tx) => {
       const cRef = metaDoc(gymId);
@@ -1224,6 +1241,7 @@ export function createStore(f, getActor) {
       cgstPaise: isInterState ? 0 : Math.round(taxPaise / 2),
       sgstPaise: isInterState ? 0 : taxPaise - Math.round(taxPaise / 2),
       igstPaise: isInterState ? taxPaise : 0,
+      reverseCharge: data.reverseCharge === true,
       monthKey: dateKeyIST(now).slice(0, 7), // IST month, like the register filter
       status: "issued",
       creditNotes: [],

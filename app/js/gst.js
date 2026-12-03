@@ -8,12 +8,16 @@
  * PDF/download helpers (Worker B): window.PDF.invoice (guarded),
  * window.App.download (guarded).
  *
- * DRAFT FORMAT — a chartered accountant must confirm this invoice format
- * before it is used for real billing (spec section 8.3). The UI says so.
+ * STANDARD FORMAT — follows the government standard format for a tax
+ * invoice (CGST Rules, Rule 46), as advised by the CA. Rule 46 prescribes
+ * the mandatory PARTICULARS, not one fixed visual layout. A tax invoice
+ * cannot be issued while no GSTIN is set (Store.createInvoice throws
+ * GSTIN_NOT_SET); plain fee receipts are not tax invoices and need no GSTIN.
  * Amounts in paise. Dates shown DD-MM-YYYY.
  * GST math: inclusive total -> taxable = total / (1 + rate); same state
  * (gym state == place of supply) => CGST + SGST split equally; otherwise
- * IGST only. Invoice number: UG/<BRANCH>/<FY>/NNNN per branch + FY.
+ * IGST only. Invoice number: UG/<BRANCH max 4>/<YY>/NNNN per branch + FY
+ * (max 15 characters, inside Rule 46(b)'s 16-character limit).
  */
 (function () {
   'use strict';
@@ -21,8 +25,10 @@
   var KEYS = {
     mr: {
       'gst.title': 'जीएसटी इनव्हॉइस',
-      'gst.subtitle': 'फीच्या पावतीवरून टॅक्स इनव्हॉइस बनवा. हा फॉरमॅट अजून मसुदा आहे.',
-      'gst.draftNote': 'महत्त्वाचं: हा इनव्हॉइस फॉरमॅट अजून मसुदा आहे. खऱ्या बिलिंगसाठी वापरण्यापूर्वी चार्टर्ड अकाउंटंटने (सीए) याला मान्यता द्यायला हवी.',
+      'gst.subtitle': 'फीच्या पावतीवरून टॅक्स इनव्हॉइस बनवा. हा फॉरमॅट सरकारच्या प्रमाणित फॉरमॅटप्रमाणे आहे.',
+      'gst.draftNote': 'हा इनव्हॉइस फॉरमॅट सरकारच्या प्रमाणित फॉरमॅटप्रमाणे आहे (सीजीएसटी नियम, नियम ४६), सीएच्या सल्ल्यानुसार.',
+      'gst.gstinRequired': 'जीएसटी नोंदणी अजून झालेली नाही. जीएसटीआयएन सेटिंग्जमध्ये टाकल्याशिवाय टॅक्स इनव्हॉइस देता येणार नाही.',
+      'gst.gstPendingNote': 'जीएसटी नोंदणी अजून प्रलंबित आहे. व्यवसाय ठराविक उलाढालीच्या मर्यादेपर्यंत पोहोचल्यावर नोंदणी होते; जीएसटीआयएन नंतर इथे टाकता येईल.',
       'gst.settings': 'जीएसटी सेटिंग्ज',
       'gst.gstin': 'जीएसटीआयएन',
       'gst.legalName': 'कायदेशीर नाव',
@@ -36,6 +42,7 @@
       'gst.saved': 'जतन झालं.',
       'gst.newInvoice': 'नवीन इनव्हॉइस बनवा',
       'gst.member': 'मेंबर',
+      'gst.recipientAddress': 'पावतीधारकाचा पत्ता',
       'gst.receipt': 'पावती',
       'gst.placeOfSupply': 'पुरवठ्याचं राज्य',
       'gst.amount': 'रक्कम (एकूण, जीएसटीसह)',
@@ -72,8 +79,10 @@
     },
     hi: {
       'gst.title': 'जीएसटी इनवॉइस',
-      'gst.subtitle': 'फीस की रसीद से टैक्स इनवॉइस बनाएँ। यह फॉर्मेट अभी मसौदा है।',
-      'gst.draftNote': 'महत्वपूर्ण: यह इनवॉइस फॉर्मेट अभी मसौदा है। असली बिलिंग के लिए इस्तेमाल करने से पहले चार्टर्ड अकाउंटेंट (सीए) को इसे मंज़ूरी देनी होगी।',
+      'gst.subtitle': 'फीस की रसीद से टैक्स इनवॉइस बनाएँ। यह फॉर्मेट सरकार के मानक फॉर्मेट के अनुसार है।',
+      'gst.draftNote': 'यह इनवॉइस फॉर्मेट सरकार के मानक फॉर्मेट के अनुसार है (सीजीएसटी नियम, नियम ४६), सीए की सलाह पर।',
+      'gst.gstinRequired': 'जीएसटी पंजीकरण अभी नहीं हुआ है। जीएसटीआईएन सेटिंग्स में डाले बिना टैक्स इनवॉइस नहीं दिया जा सकता।',
+      'gst.gstPendingNote': 'जीएसटी पंजीकरण अभी लंबित है। व्यवसाय के निर्धारित टर्नओवर सीमा तक पहुँचने पर पंजीकरण होता है; जीएसटीआईएन बाद में यहाँ डाला जा सकता है।',
       'gst.settings': 'जीएसटी सेटिंग्स',
       'gst.gstin': 'जीएसटीआईएन',
       'gst.legalName': 'कानूनी नाम',
@@ -87,6 +96,7 @@
       'gst.saved': 'सहेजा गया।',
       'gst.newInvoice': 'नया इनवॉइस बनाएँ',
       'gst.member': 'मेंबर',
+      'gst.recipientAddress': 'प्राप्तकर्ता का पता',
       'gst.receipt': 'रसीद',
       'gst.placeOfSupply': 'आपूर्ति का राज्य',
       'gst.amount': 'रकम (कुल, जीएसटी सहित)',
@@ -123,8 +133,10 @@
     },
     en: {
       'gst.title': 'GST Invoices',
-      'gst.subtitle': 'Make a tax invoice from a fee receipt. This format is still a draft.',
-      'gst.draftNote': 'Important: this invoice format is still a DRAFT. A chartered accountant (CA) must confirm it before it is used for real billing.',
+      'gst.subtitle': 'Make a tax invoice from a fee receipt. This format follows the government standard format.',
+      'gst.draftNote': 'This invoice format follows the government standard format (CGST Rules, Rule 46), as advised by the CA.',
+      'gst.gstinRequired': 'GST registration is pending. A tax invoice cannot be issued until the GSTIN is entered in GST Settings.',
+      'gst.gstPendingNote': 'GST registration is pending. Registration happens once the business reaches the prescribed turnover limit; the GSTIN can be entered here later.',
       'gst.settings': 'GST settings',
       'gst.gstin': 'GSTIN',
       'gst.legalName': 'Legal name',
@@ -138,6 +150,7 @@
       'gst.saved': 'Saved.',
       'gst.newInvoice': 'Create new invoice',
       'gst.member': 'Member',
+      'gst.recipientAddress': 'Recipient address',
       'gst.receipt': 'Receipt',
       'gst.placeOfSupply': 'Place of supply state',
       'gst.amount': 'Amount (total, including GST)',
@@ -213,13 +226,23 @@
     if (m >= 3) return y + '-' + String((y + 1) % 100).padStart(2, '0');
     return (y - 1) + '-' + String(y % 100).padStart(2, '0');
   }
+  // Two-digit financial-year start, e.g. '26' for FY 2026-27. Used in the
+  // invoice number so it stays inside Rule 46(b)'s 16-character limit.
+  function fyShort(d) {
+    return fyFor(d).slice(2, 4);
+  }
   // Invoice number series per branch + financial year.
+  // Rule 46(b): consecutive serial, unique per FY, max 16 characters.
+  // UG/<BRANCH max 4>/<YY>/NNNN is at most 15 characters.
   function invoiceNumber(branchCode, date, seq) {
-    var code = String(branchCode || 'MAIN').toUpperCase().replace(/[^A-Z0-9]/g, '') || 'MAIN';
-    return 'UG/' + code + '/' + fyFor(date) + '/' + String(seq).padStart(4, '0');
+    var code = String(branchCode || 'MAIN').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 4) || 'MAIN';
+    return 'UG/' + code + '/' + fyShort(date) + '/' + String(seq).padStart(4, '0');
   }
   function creditNoteNumber(branchCode, date, seq) {
-    return invoiceNumber(branchCode, date, seq).replace('UG/', 'UG/CN-');
+    // Rule 53: a credit note carries its own consecutive serial, unique
+    // per FY, also capped at 16 characters. Branch is dropped here to
+    // stay inside the cap (the linked invoice keeps the branch).
+    return 'UG/CN/' + fyShort(date) + '/' + String(seq).padStart(4, '0');
   }
   // GST split on an INCLUSIVE total (paise). Same state => CGST+SGST,
   // other state => IGST. Rounding: cgst = round(tax/2), sgst = tax - cgst,
@@ -254,7 +277,7 @@
 
   var pure = {
     esc: esc, fmtINR: fmtINR, fmtMoney: fmtMoney, fmtDate: fmtDate,
-    fyFor: fyFor, invoiceNumber: invoiceNumber, creditNoteNumber: creditNoteNumber,
+    fyFor: fyFor, fyShort: fyShort, invoiceNumber: invoiceNumber, creditNoteNumber: creditNoteNumber,
     splitTax: splitTax, registerToCsv: registerToCsv
   };
 
@@ -302,13 +325,16 @@
       if (!id) throw new Error('Store.' + name + ' unavailable (no gym)');
       return await callStore.apply(null, [name, id].concat(args));
     }
-    /* Demo-mode equivalents (in-memory sample data only, nothing saved). */
+    /* Demo-mode equivalents (in-memory sample data only, nothing saved).
+     * demoSettings holds what the demo user typed into GST Settings, so
+     * entering a GSTIN in the demo actually unlocks the invoice form. */
+    var demoSettings = null;
     async function demoCall(name, args) {
       var D = window.Demo;
       var list = function (kind) { return (D && typeof D.list === 'function') ? D.list(kind) : []; };
       switch (name) {
         case 'getSettings':
-          return { gstin: '', legalName: 'Power Fitness Gym', state: 'Maharashtra', address: '', taxRate: 18, sac: '', branchCode: 'MAIN' };
+          return Object.assign({ gstin: '', legalName: 'Power Fitness Gym', state: 'Maharashtra', address: '', taxRate: 18, sac: '', branchCode: 'MAIN' }, demoSettings || {});
         case 'listInvoices': return list('invoices');
         case 'listCreditNotes': {
           var out = [];
@@ -319,7 +345,7 @@
           });
           return out.sort(function (a, b) { return (b.createdAt || 0) - (a.createdAt || 0); });
         }
-        case 'saveSettings': return true;
+        case 'saveSettings': demoSettings = Object.assign({}, demoSettings || {}, args[0] || {}); return true;
         case 'salesRegister': {
           var month = args[0];
           var invs = list('invoices').filter(function (i) { return (i.monthKey || '') === month; });
@@ -340,7 +366,7 @@
           var data = args[0] || {};
           var inv = Object.assign({}, data, {
             id: 'demo-inv-' + Date.now(),
-            invoiceNo: 'UG/MAIN/' + fyFor(new Date()) + '/DEMO',
+            invoiceNo: 'UG/MAIN/' + fyShort(new Date()) + '/DEMO',
             createdAt: Date.now(), monthKey: (new Date().toISOString().slice(0, 7)),
             status: 'issued', creditNotes: []
           });
@@ -388,15 +414,38 @@
       return '<label class="field"><span>' + esc(label) + '</span>' + inner + '</label>';
     }
 
-    async function render() {
-      var el = screenEl();
-      if (!el) return;
+    // Same cache pattern as admin.js: a language switch re-renders from
+    // this instead of waiting on Firestore again.
+    var lastGst = null;
+    var lastGstAt = 0;
+    var GST_CACHE_MS = 60000; // 1 minute
+
+    async function loadGstData() {
       var settings = {};
       var invoices = [];
       var creditNotes = [];
       try { settings = await call('getSettings') || {}; } catch (e) { settings = {}; }
       try { invoices = await call('listInvoices', {}) || []; } catch (e) { invoices = []; }
       try { creditNotes = await call('listCreditNotes') || []; } catch (e) { creditNotes = []; }
+      return { settings: settings, invoices: invoices, creditNotes: creditNotes };
+    }
+
+    async function render(force) {
+      var el = screenEl();
+      if (!el) return;
+      var data;
+      if (!force && lastGst && (Date.now() - lastGstAt) < GST_CACHE_MS) {
+        // Language switch / quick revisit: rebuild the labels from the
+        // cached data, instantly, in the current language.
+        data = lastGst;
+      } else {
+        data = await loadGstData();
+        lastGst = data;
+        lastGstAt = Date.now();
+      }
+      var settings = data.settings;
+      var invoices = data.invoices;
+      var creditNotes = data.creditNotes;
 
       var invRows = invoices.length ? invoices.map(function (inv, i) {
         return '<div class="list-row"><div><strong>' + esc(inv.invoiceNo || '') + '</strong> · ' + esc(fmtDate(inv.date)) + '<br>' +
@@ -429,7 +478,8 @@
         fieldRow(T('gst.taxRate'), '<input name="taxRate" type="number" min="0" max="28" step="0.01" value="' + esc(settings.taxRate != null ? settings.taxRate : 18) + '">') +
         fieldRow(T('gst.sac'), '<input name="sac" value="' + esc(settings.sac || '') + '">') +
         fieldRow(T('gst.branchCode'), '<input name="branchCode" value="' + esc(settings.branchCode || 'MAIN') + '">') +
-        '<button type="submit" class="btn primary">' + esc(T('gst.save')) + '</button></form></div>' +
+        '<button type="submit" class="btn primary">' + esc(T('gst.save')) + '</button></form>' +
+        ((settings.gstin || '').trim() ? '' : '<p class="notice"><strong>' + esc(T('gst.gstPendingNote')) + '</strong></p>') + '</div>' +
 
         '<div class="card"><h3>' + esc(T('gst.invoices')) + '</h3><div class="list">' + invRows + '</div></div>' +
         '<div class="card"><h3>' + esc(T('gst.creditNotes')) + '</h3><div class="list">' + cnRows + '</div></div>' +
@@ -455,6 +505,9 @@
             sac: String(fd.get('sac') || '').trim(),
             branchCode: String(fd.get('branchCode') || 'MAIN').trim()
           });
+          // Settings changed: drop the cache so the next render refetches
+          // (the form itself already shows what was just typed).
+          lastGst = null;
           toast(T('gst.saved'));
         } catch (err) { toast(T('gst.storeMissing')); }
       });
@@ -498,6 +551,18 @@
 
     async function showInvoiceForm(settings) {
       var el = screenEl();
+      if (!settings || !String(settings.gstin || '').trim()) {
+        // No GSTIN yet: a tax invoice without a GSTIN is not a valid tax
+        // invoice, so the form stays closed until the GSTIN is entered in
+        // GST Settings. Plain fee receipts are unaffected (they are not
+        // tax invoices and need no GSTIN).
+        el.innerHTML = '<div class="card"><h2>' + esc(T('gst.newInvoice')) + '</h2>' +
+          '<p class="notice"><strong>' + esc(T('gst.gstinRequired')) + '</strong></p>' +
+          '<p class="muted">' + esc(T('gst.gstPendingNote')) + '</p>' +
+          '<button class="btn" id="gst-inv-back">' + esc(T('gst.back')) + '</button></div>';
+        el.querySelector('#gst-inv-back').addEventListener('click', function () { render(); });
+        return;
+      }
       var receipts = [];
       try { receipts = await call('listReceipts', { invoiced: false }) || []; } catch (e) { receipts = []; }
       var receiptOpts = '<option value="">—</option>' + receipts.map(function (r) {
@@ -511,6 +576,7 @@
         '<form id="gst-inv-form">' +
         fieldRow(T('gst.receipt'), '<select name="receiptId">' + receiptOpts + '</select>') +
         fieldRow(T('gst.member'), '<input name="memberName" required>') +
+        fieldRow(T('gst.recipientAddress'), '<textarea name="recipientAddress" placeholder=""></textarea>') +
         fieldRow(T('gst.amount'), '<input name="amountRs" type="number" min="0" step="0.01" required>') +
         fieldRow(T('gst.description'), '<input name="description" value="Gym membership fee">') +
         fieldRow(T('gst.placeOfSupply'), '<select name="placeOfSupply">' + stateOptions(settings.state || 'Maharashtra') + '</select>') +
@@ -552,10 +618,12 @@
         var split = splitTax(amountPaise, rate, same);
         var data = {
           memberName: memberName,
+          recipientAddress: String(fd.get('recipientAddress') || '').trim(),
           receiptId: fd.get('receiptId') || null,
           description: String(fd.get('description') || '').trim(),
           placeOfSupply: place,
           isInterState: !same, // Store splits CGST+SGST vs IGST on this
+          reverseCharge: false, // Rule 46(p): gym membership is not reverse charge
           branchCode: settings.branchCode || 'MAIN',
           date: new Date().toISOString(),
           taxRate: rate, sac: settings.sac || '',
@@ -568,7 +636,7 @@
           var created = await call('createInvoice', data);
           toast(T('gst.saved'));
           if (created) openInvoicePdf(created, settings);
-          render();
+          render(true); // force fresh data — a new invoice was added
         } catch (err) { toast(T('gst.storeMissing')); }
       });
       preview();
@@ -621,7 +689,7 @@
             totalPaise: split.total
           });
           toast(T('gst.saved'));
-          render();
+          render(true); // force fresh data — a new credit note was added
         } catch (err) { toast(T('gst.storeMissing')); }
       });
     }
@@ -629,7 +697,7 @@
     window.GST = {
       render: render, showInvoiceForm: showInvoiceForm, showCreditNoteForm: showCreditNoteForm,
       splitTax: splitTax, invoiceNumber: invoiceNumber, creditNoteNumber: creditNoteNumber,
-      fyFor: fyFor, registerToCsv: registerToCsv, _pure: pure
+      fyFor: fyFor, fyShort: fyShort, registerToCsv: registerToCsv, _pure: pure
     };
     window.Screens = window.Screens || {};
     window.Screens.gst = function () { render(); };

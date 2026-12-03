@@ -166,7 +166,7 @@
         memberAvatar(m) +
         '<span class="main"><span class="t">' + esc(mName(m)) + '</span><br>' +
         '<span class="s">' + esc(mNo(m)) + ' • ' + esc(planNameOf(m, plans)) + ' • ' + esc(t('validTill')) + ' ' + esc(fmtDate(mPlanEnd(m))) + '</span><br>' +
-        statusChip(m) + '</span></button>';
+        statusChip(m) + (mDue(m) > 0 ? ' <span class="chip red">' + esc(t('dueAmount')) + ': ' + esc(fmtINR(mDue(m))) + '</span>' : '') + '</span></button>';
     });
     html += '</div><div id="memberDetail"></div>';
     html += '<h2>' + esc(t('plansTitle')) + '</h2><div id="plansBox"></div>';
@@ -231,18 +231,19 @@
     });
   }
 
-  function openAddMember(el, members, plans) {
+  function openAddMember(el, members, plans, editMember) {
     var box = el.querySelector('#memberDetail');
+    var e = editMember || null;
     var planOpts = '<option value="">—</option>' + (plans || []).map(function (p) {
-      return '<option value="' + esc(p.id) + '">' + esc(p.name) + ' — ' + esc(fmtINR(p.pricePaise != null ? p.pricePaise : 0)) + '</option>';
+      return '<option value="' + esc(p.id) + '"' + (e && String(e.planId) === String(p.id) ? ' selected' : '') + '>' + esc(p.name) + ' — ' + esc(fmtINR(p.pricePaise != null ? p.pricePaise : 0)) + '</option>';
     }).join('');
-    box.innerHTML = '<form id="addMemberForm" class="card"><h2>' + esc(t('addMember')) + '</h2>' +
-      '<label>' + esc(t('name')) + ' *</label><input id="amName" required>' +
-      '<label>' + esc(t('mobile')) + ' *</label><input id="amMobile" type="tel" required inputmode="numeric">' +
+    box.innerHTML = '<form id="addMemberForm" class="card"><h2>' + esc(e ? t('editMember') : t('addMember')) + '</h2>' +
+      '<label>' + esc(t('name')) + ' *</label><input id="amName" required value="' + esc(e ? mName(e) : '') + '">' +
+      '<label>' + esc(t('mobile')) + ' *</label><input id="amMobile" type="tel" required inputmode="numeric" value="' + esc(e ? mMobile(e) : '') + '">' +
       '<label>' + esc(t('plan')) + '</label><select id="amPlan">' + planOpts + '</select>' +
       '<p class="small muted">' + esc(t('planStartsOnPayment')) + '</p>' +
-      '<label>' + esc(t('batch')) + '</label><input id="amBatch">' +
-      '<label>' + esc(t('goal')) + '</label><input id="amGoal">' +
+      '<label>' + esc(t('batch')) + '</label><input id="amBatch" value="' + esc(e ? (e.batch || '') : '') + '">' +
+      '<label>' + esc(t('goal')) + '</label><input id="amGoal" value="' + esc(e ? (e.goal || '') : '') + '">' +
       '<label>' + esc(t('photo')) + '</label><input id="amPhoto" type="file" accept="image/*">' +
       '<button class="btn" type="submit">' + esc(t('save')) + '</button>' +
       '<button class="btn secondary" type="button" id="amCancel">' + esc(t('cancel')) + '</button></form>';
@@ -265,9 +266,21 @@
         name: name, mobile: mobile,
         planId: planId,
         batch: box.querySelector('#amBatch').value.trim(),
-        goal: box.querySelector('#amGoal').value.trim(),
-        photoUrl: photoData
+        goal: box.querySelector('#amGoal').value.trim()
       };
+      // A new photo replaces the old one; no new photo keeps the old one.
+      if (photoData) rec.photoUrl = photoData;
+      if (e) {
+        // Edit: update the member in place (Store.updateMember patches;
+        // the member number, plan window and payment history are untouched).
+        DB.update('members', 'updateMember', e.id || mNo(e), rec).then(function () {
+          toast(t('memberSaved'));
+          global.App.rerender();
+        }).catch(function (err) {
+          toast((err && err.message) || t('error'));
+        });
+        return;
+      }
       // Store.addMember assigns the member number (UG1001…) server-side and
       // refuses a duplicate mobile. Plan validity starts on fee collection.
       DB.callStrict('addMember', [rec]).then(function (memberId) {
@@ -289,6 +302,8 @@
 
   function openProfile(el, m, members, plans) {
     var box = el.querySelector('#memberDetail');
+    var mob = String(mMobile(m)).replace(/\D/g, '');
+    if (mob.length === 10) mob = '91' + mob;
     var qrImg = '';
     try {
       if (global.QR) {
@@ -307,6 +322,10 @@
       '</div><div class="row">' +
       '<button class="btn secondary" id="pfFreeze" type="button">' + esc(m.frozen ? t('unfreeze') : t('freeze')) + '</button>' +
       '<button class="btn secondary" id="pfId" type="button">' + esc(t('idCard')) + '</button>' +
+      '</div><div class="row">' +
+      (mob ? '<a class="btn secondary" href="tel:+' + esc(mob) + '">' + esc(t('call')) + '</a>' : '') +
+      (mob ? '<button class="btn secondary" id="pfWa" type="button">' + esc(t('whatsapp')) + '</button>' : '') +
+      '<button class="btn secondary" id="pfEdit" type="button">' + esc(t('edit')) + '</button>' +
       '</div></div>' +
       '<div class="idcard" id="idCardView" style="display:none">' +
       '<img class="logo" src="assets/utsah-gym-logo-final.png" alt="Utsah Gym">' +
@@ -330,6 +349,11 @@
       var v = box.querySelector('#idCardView');
       v.style.display = v.style.display === 'none' ? 'block' : 'none';
     });
+    var waBtn = box.querySelector('#pfWa');
+    if (waBtn) waBtn.addEventListener('click', function () {
+      global.open('https://wa.me/' + mob, '_blank');
+    });
+    box.querySelector('#pfEdit').addEventListener('click', function () { openAddMember(el, members, plans, m); });
     box.scrollIntoView();
   }
 
@@ -350,13 +374,16 @@
       (gym && gym.name) || 'Utsah Gym',
       t('receiptTitle') + ' — ' + receiptNoOf(p),
       t('date') + ': ' + fmtDate(receiptDateOf(p)),
-      t('name') + ': ' + (p.memberName || '') + ' (' + (p.memberNo || '') + ')',
-      t('plan') + ': ' + (p.planName || p.plan || ''),
+      t('name') + ': ' + (p.memberName || '') + ' (' + (p.memberNo || '') + ')'
+    ];
+    if (p.planName || p.plan) lines.push(t('plan') + ': ' + (p.planName || p.plan || ''));
+    if (p.settlesPaymentId) lines.push(t('settlesReceipt') + ': ' + (p.settlesReceiptNo || p.settlesPaymentId || ''));
+    lines.push(
       t('amountPaid') + ': ' + fmtINR(p.paidPaise),
       t('balance') + ': ' + fmtINR(p.duePaise || p.balancePaise || 0),
       t('mode') + ': ' + (p.mode || ''),
       t('thankYou') + ' — ' + t('poweredBy')
-    ];
+    );
     return lines.join('\n');
   }
 
@@ -368,7 +395,8 @@
       '<tr><td>' + esc(t('receiptNo')) + '</td><td>' + esc(receiptNoOf(p)) + '</td></tr>' +
       '<tr><td>' + esc(t('date')) + '</td><td>' + esc(fmtDate(receiptDateOf(p))) + '</td></tr>' +
       '<tr><td>' + esc(t('name')) + '</td><td>' + esc(p.memberName || '') + '</td></tr>' +
-      '<tr><td>' + esc(t('plan')) + '</td><td>' + esc(p.planName || p.plan || '') + '</td></tr>' +
+      ((p.planName || p.plan) ? '<tr><td>' + esc(t('plan')) + '</td><td>' + esc(p.planName || p.plan || '') + '</td></tr>' : '') +
+      (p.settlesPaymentId ? '<tr><td>' + esc(t('settlesReceipt')) + '</td><td>' + esc(p.settlesReceiptNo || p.settlesPaymentId || '') + '</td></tr>' : '') +
       '<tr><td>' + esc(t('amountPaid')) + '</td><td>' + esc(fmtINR(p.paidPaise)) + '</td></tr>' +
       '<tr><td>' + esc(t('balance')) + '</td><td>' + esc(fmtINR(p.duePaise || p.balancePaise || 0)) + '</td></tr>' +
       '<tr><td>' + esc(t('mode')) + '</td><td>' + esc(p.mode || '') + '</td></tr>' +
@@ -417,7 +445,7 @@
     if (!dues.length) html += '<p class="muted">' + esc(t('noData')) + '</p>';
     dues.forEach(function (m) {
       html += '<div class="card"><b>' + esc(mName(m)) + '</b> — ' + esc(t('dueAmount')) + ': ' + esc(fmtINR(mDue(m))) +
-        ' <button type="button" class="btn small" data-collect="' + esc(m.id || mNo(m)) + '">' + esc(t('collectFee')) + '</button>' +
+        ' <button type="button" class="btn small" data-collect="' + esc(m.id || mNo(m)) + '">' + esc(t('payDue')) + '</button>' +
         ' <button type="button" class="btn small secondary" data-remind="' + esc(m.id || mNo(m)) + '">' + esc(t('sendReminder')) + '</button></div>';
     });
     html += '<h2>' + esc(t('paidList')) + '</h2>';
@@ -431,7 +459,7 @@
     el.querySelectorAll('[data-collect]').forEach(function (b) {
       b.addEventListener('click', function () {
         var m = members.find(function (x) { return String(x.id || mNo(x)) === b.getAttribute('data-collect'); });
-        if (m) openCollectForm(el, members, plans, payments, gym, m, false);
+        if (m) openCollectForm(el, members, plans, payments, gym, m, false, true);
       });
     });
     el.querySelectorAll('[data-remind]').forEach(function (b) {
@@ -451,7 +479,7 @@
     }
   }
 
-  function openCollectForm(el, members, plans, payments, gym, member, isRenew) {
+  function openCollectForm(el, members, plans, payments, gym, member, isRenew, payDue) {
     var box = el.querySelector('#collectBox');
     var memberOpts = members.map(function (m) {
       return '<option value="' + esc(m.id || mNo(m)) + '" ' + (member && String(m.id || mNo(m)) === String(member.id || mNo(member)) ? 'selected' : '') + '>' + esc(mName(m)) + ' (' + esc(mNo(m)) + ')</option>';
@@ -459,13 +487,36 @@
     var planOpts = (plans || []).map(function (p) {
       return '<option value="' + esc(p.id) + '" data-price="' + esc(String(p.pricePaise || 0)) + '" data-days="' + esc(String(p.durationDays || 30)) + '" ' + (member && member.planId && String(member.planId) === String(p.id) ? 'selected' : '') + '>' + esc(p.name) + ' — ' + esc(fmtINR(p.pricePaise || 0)) + '</option>';
     }).join('');
-    box.innerHTML = '<form id="collectForm" class="card"><h2>' + esc(isRenew ? t('renew') : t('collectFee')) + '</h2>' +
+    // Pending due for a member: receipts that still owe money, oldest
+    // first. Spec 6.4: a member can clear a due in several payments, each
+    // payment getting its own receipt (Store.collectFee settles the oldest
+    // receipt via settlesPaymentId).
+    function duePaymentsFor(m) {
+      if (!m) return [];
+      return (payments || []).filter(function (p) {
+        return String(p.memberId) === String(m.id || mNo(m)) &&
+          (p.duePaise || 0) > 0 && p.status !== 'cancelled';
+      }).sort(function (a, b) { return (a.createdAt || 0) - (b.createdAt || 0); });
+    }
+    function dueSum(list) {
+      return list.reduce(function (s, p) { return s + (Number(p.duePaise) || 0); }, 0);
+    }
+    var dueList = duePaymentsFor(member);
+    var dueTotal = dueSum(dueList);
+    var oldestDue = dueList[0] || null;
+    box.innerHTML = '<form id="collectForm" class="card"><h2 id="cfTitle">' + esc(isRenew ? t('renew') : t('collectFee')) + '</h2>' +
       '<label>' + esc(t('selectMember')) + '</label><select id="cfMember">' + memberOpts + '</select>' +
+      '<div id="cfDueBox"' + (dueTotal > 0 ? '' : ' style="display:none"') + '>' +
+      '<p id="cfDueInfo" class="small"></p>' +
+      '<label class="checkline"><input id="cfDue" type="checkbox"' + (payDue && dueTotal > 0 ? ' checked' : '') + '> ' + esc(t('payDue')) + '</label></div>' +
+      '<div id="cfPlanBox">' +
       '<label>' + esc(t('selectPlan')) + '</label><select id="cfPlan">' + planOpts + '</select>' +
       '<label>' + esc(t('discount')) + '</label><div class="row">' +
       '<input id="cfDisc" type="number" min="0" value="0" style="flex:2">' +
       '<select id="cfDiscType" style="flex:1"><option value="flat">' + esc(t('discountFlat')) + '</option><option value="percent">' + esc(t('discountPercent')) + '</option></select></div>' +
+      '<label>' + esc(t('discountReason')) + '</label><input id="cfDiscReason">' +
       '<label class="checkline"><input id="cfPart" type="checkbox"> ' + esc(t('partPayment')) + '</label>' +
+      '</div>' +
       '<label>' + esc(t('amountPaid')) + ' (₹)</label><input id="cfPaid" type="number" min="0" step="1">' +
       '<label>' + esc(t('mode')) + '</label><select id="cfMode">' +
       ['modeCash', 'modeUpi', 'modeCard', 'modeBank', 'modeCheque', 'modeOther'].map(function (k) {
@@ -474,7 +525,40 @@
       '<p id="cfTotal" class="small"></p>' +
       '<button class="btn" type="submit">' + esc(t('save')) + '</button></form>';
     var form = box.querySelector('#collectForm');
+    function dueModeOn() { var cb = box.querySelector('#cfDue'); return !!(cb && cb.checked); }
+    function syncDueMode() {
+      var on = dueModeOn();
+      box.querySelector('#cfPlanBox').style.display = on ? 'none' : '';
+      box.querySelector('#cfTitle').textContent = on ? t('payDue') : (isRenew ? t('renew') : t('collectFee'));
+      if (on) box.querySelector('#cfPaid').value = (dueTotal / 100).toString();
+      calc();
+    }
+    function refreshDueBox() {
+      // Recompute the due for the currently selected member.
+      var sel = box.querySelector('#cfMember');
+      var m = members.find(function (x) { return String(x.id || mNo(x)) === sel.value; });
+      dueList = duePaymentsFor(m);
+      dueTotal = dueSum(dueList);
+      oldestDue = dueList[0] || null;
+      var dueBox = box.querySelector('#cfDueBox');
+      var info = box.querySelector('#cfDueInfo');
+      if (dueTotal > 0) {
+        dueBox.style.display = '';
+        info.textContent = t('dueAmount') + ': ' + fmtINR(dueTotal) +
+          (oldestDue && oldestDue.receiptNo ? ' (' + oldestDue.receiptNo + ')' : '');
+      } else {
+        dueBox.style.display = 'none';
+        var cb = box.querySelector('#cfDue');
+        if (cb) cb.checked = false;
+      }
+      syncDueMode();
+    }
     function calc() {
+      if (dueModeOn()) {
+        var pay = Math.round(parseFloat(box.querySelector('#cfPaid').value || '0') * 100) || 0;
+        box.querySelector('#cfTotal').textContent = t('dueAmount') + ': ' + fmtINR(dueTotal) + ' • ' + t('amountPaid') + ': ' + fmtINR(pay) + ' • ' + t('balance') + ': ' + fmtINR(Math.max(0, dueTotal - pay));
+        return { price: dueTotal, discPaise: 0, total: dueTotal, paid: pay, days: 0, settleId: oldestDue ? (oldestDue.id || null) : null, settleReceiptNo: oldestDue ? (oldestDue.receiptNo || '') : '' };
+      }
       var planSel = box.querySelector('#cfPlan');
       var opt = planSel.options[planSel.selectedIndex];
       var price = opt ? parseInt(opt.getAttribute('data-price'), 10) || 0 : 0;
@@ -491,12 +575,59 @@
       box.querySelector('#' + id).addEventListener('input', calc);
       box.querySelector('#' + id).addEventListener('change', calc);
     });
-    calc();
+    box.querySelector('#cfMember').addEventListener('change', refreshDueBox);
+    box.querySelector('#cfDue').addEventListener('change', syncDueMode);
+    refreshDueBox();
     form.addEventListener('submit', function (ev) {
       ev.preventDefault();
       var c = calc();
       var m = members.find(function (x) { return String(x.id || mNo(x)) === box.querySelector('#cfMember').value; });
       if (!m) { toast(t('fillRequired')); return; }
+      if (dueModeOn()) {
+        // Paying a pending due (spec 6.4): no new plan, no plan extension.
+        // The new receipt owes nothing; the settled receipt's due falls by
+        // the amount paid (Store handles that via settlesPaymentId).
+        if (!c.paid || c.paid <= 0) { toast(t('fillRequired')); return; }
+        if (c.paid > dueTotal) { toast(t('payDueTooMuch')); return; }
+        if (!c.settleId) { toast(t('error')); return; }
+        var dueInput = {
+          memberId: m.id || mNo(m), planId: null,
+          amountPaise: c.paid, discountPaise: 0, paidPaise: c.paid,
+          mode: box.querySelector('#cfMode').value, startDate: Date.now(),
+          settlesPaymentId: c.settleId
+        };
+        if (demo()) {
+          var no2 = global.I18N ? global.I18N.nextReceiptNo(payments || []) : 'UG-0001';
+          var payment2 = {
+            id: uid(), receiptNo: no2, createdAt: Date.now(),
+            memberId: dueInput.memberId, memberName: mName(m), memberNo: mNo(m),
+            planId: null, planName: '',
+            amountPaise: c.paid, discountPaise: 0,
+            paidPaise: c.paid, duePaise: 0,
+            mode: dueInput.mode, status: 'active',
+            startDate: dueInput.startDate, endDate: null,
+            settlesPaymentId: c.settleId
+          };
+          global.Demo.add('payments', payment2);
+          if (oldestDue && oldestDue.id) global.Demo.update('payments', oldestDue.id, { duePaise: Math.max(0, (Number(oldestDue.duePaise) || 0) - c.paid) });
+          global.Demo.update('members', payment2.memberId, { duePaise: Math.max(0, mDue(m) - c.paid) });
+          toast(t('feeCollected'));
+          payment2.settlesReceiptNo = c.settleReceiptNo;
+          showReceipt(el, payment2, gym, m);
+          return;
+        }
+        DB.callStrict('collectFee', [dueInput]).then(function (res) {
+          if (!res || !res.payment) { toast(t('error')); return; }
+          toast(t('feeCollected'));
+          res.payment.settlesReceiptNo = c.settleReceiptNo;
+          showReceipt(el, res.payment, gym, m);
+        }).catch(function (e) {
+          var msg = (e && e.message) || '';
+          if (msg.indexOf('GYM_READ_ONLY') !== -1) toast(t('readOnlyBanner'));
+          else toast(msg || t('error'));
+        });
+        return;
+      }
       var planId = box.querySelector('#cfPlan').value || null;
       var planSel = box.querySelector('#cfPlan');
       var planOpt = planSel.options[planSel.selectedIndex];
@@ -508,6 +639,7 @@
       var input = {
         memberId: m.id || mNo(m), planId: planId,
         amountPaise: c.price, discountPaise: c.discPaise, paidPaise: c.paid,
+        discountReason: box.querySelector('#cfDiscReason').value.trim(),
         mode: box.querySelector('#cfMode').value, startDate: startDate
       };
       if (demo()) {
@@ -518,6 +650,7 @@
           memberId: input.memberId, memberName: mName(m), memberNo: mNo(m),
           planId: planId, planName: planName,
           amountPaise: c.price, discountPaise: c.discPaise,
+          discountReason: input.discountReason || '',
           paidPaise: c.paid, duePaise: Math.max(0, c.total - c.paid),
           mode: input.mode, status: 'active',
           startDate: startDate, endDate: startDate + c.days * 86400000
@@ -665,10 +798,19 @@
       el.querySelector('#' + id).addEventListener('input', findMember);
     });
 
+    function scanCameraHelp(msg, baseText) {
+      // The camera cannot open here: the host window (Muse) grants no
+      // camera permission, and no app code can change that. Say so
+      // plainly, point at the working number entry, and offer opening the
+      // app in Chrome, where the camera works.
+      msg.innerHTML = esc(baseText) + ' ' + esc(t('cameraChromeNote')) +
+        ' <a href="https://utsahgym.com/app/" target="_blank" rel="noopener">' + esc(t('openInChrome')) + '</a>';
+    }
+
     el.querySelector('#startScan').addEventListener('click', function () {
       var msg = el.querySelector('#scanMsg');
       if (!global.QR || !global.QR.decoderAvailable()) {
-        msg.textContent = t('qrFallbackNote');
+        scanCameraHelp(msg, t('qrFallbackNote'));
         return;
       }
       var boxEl = el.querySelector('#scanBox');
@@ -679,7 +821,7 @@
         if (m) askAndCheckIn(m);
         else msg.textContent = t('memberNotFound');
       }, function (err) {
-        msg.textContent = (err && err.message === 'no-camera') ? t('cameraUnavailable') : t('cameraDenied');
+        scanCameraHelp(msg, (err && err.message === 'no-camera') ? t('cameraUnavailable') : t('cameraDenied'));
         boxEl.style.display = 'none';
       });
     });
@@ -788,9 +930,16 @@
       expenses.slice(-15).reverse().forEach(function (x) {
         html += '<div class="card"><b>' + esc(x.note || x.title || '') + '</b> — ' + esc(fmtINR(x.amountPaise)) + ' • ' + esc(fmtDate(x.date)) + ' • ' + esc(x.category || '') + '</div>';
       });
+      var d0 = new Date();
+      var todayIso = d0.getFullYear() + '-' + String(d0.getMonth() + 1).padStart(2, '0') + '-' + String(d0.getDate()).padStart(2, '0');
       html += '<form id="expForm" class="card"><h3>' + esc(t('addExpense')) + '</h3>' +
         '<label>' + esc(t('expenseTitle')) + '</label><input id="exTitle" required>' +
         '<label>' + esc(t('expenseAmount')) + ' (₹)</label><input id="exAmt" type="number" min="0" required>' +
+        '<label>' + esc(t('date')) + '</label><input id="exDate" type="date" value="' + todayIso + '">' +
+        '<label>' + esc(t('mode')) + '</label><select id="exMode">' +
+        [['Cash', 'modeCash'], ['UPI', 'modeUpi'], ['Card', 'modeCard'], ['Bank transfer', 'modeBank'], ['Cheque', 'modeCheque'], ['Other', 'modeOther']].map(function (mm) {
+          return '<option value="' + mm[0] + '">' + esc(t(mm[1])) + '</option>';
+        }).join('') + '</select>' +
         '<label>' + esc(t('category')) + '</label><select id="exCat">' +
         ['rent', 'electricity', 'salary', 'equipment', 'maintenance', 'marketing', 'supplements', 'other'].map(function (c) {
           return '<option value="' + c + '">' + c + '</option>';
@@ -799,11 +948,13 @@
       el.innerHTML = html;
       el.querySelector('#expForm').addEventListener('submit', function (ev) {
         ev.preventDefault();
+        var dateStr = el.querySelector('#exDate').value;
         var rec = {
           note: el.querySelector('#exTitle').value.trim(),
           amountPaise: Math.round(parseFloat(el.querySelector('#exAmt').value || '0') * 100),
           category: el.querySelector('#exCat').value,
-          date: Date.now(), mode: 'Cash'
+          date: dateStr ? new Date(dateStr + 'T00:00:00').getTime() : Date.now(),
+          mode: el.querySelector('#exMode').value
         };
         DB.add('expenses', 'addExpense', rec).then(function () { toast(t('expenseSaved')); global.App.rerender(); });
       });
