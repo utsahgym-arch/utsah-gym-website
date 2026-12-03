@@ -606,6 +606,8 @@
         el.querySelectorAll('[data-langpick]').forEach(function (b) {
           b.addEventListener('click', function () {
             if (global.I18N) global.I18N.setLang(b.getAttribute('data-langpick'));
+            if (demoMode || currentGym) renderBanners(currentGym);
+            refreshNav(currentScreen);
             rerender();
           });
         });
@@ -667,6 +669,7 @@
     global.document.querySelectorAll('.lang-switch [data-lang]').forEach(function (b) {
       b.addEventListener('click', function () {
         if (global.I18N) global.I18N.setLang(b.getAttribute('data-lang'));
+        if (demoMode || currentGym) renderBanners(currentGym);
         refreshNav(currentScreen);
         rerender();
       });
@@ -675,7 +678,7 @@
       b.addEventListener('click', function () { showScreen(b.getAttribute('data-screen')); });
     });
     if (global.document.addEventListener) {
-      global.document.addEventListener('utsah-lang-change', function () { refreshNav(currentScreen); rerender(); });
+      global.document.addEventListener('utsah-lang-change', function () { if (demoMode || currentGym) renderBanners(currentGym); refreshNav(currentScreen); rerender(); });
       // The ES-module bridge (index.html) dispatches this once window.Store
       // / window.Auth exist; re-render so guarded calls now hit the real API.
       global.document.addEventListener('utsah-store-ready', function () {

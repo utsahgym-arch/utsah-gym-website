@@ -578,6 +578,23 @@
     box.querySelector('#cfMember').addEventListener('change', refreshDueBox);
     box.querySelector('#cfDue').addEventListener('change', syncDueMode);
     refreshDueBox();
+    // After a fee is saved the dues/paid lists behind the receipt are
+    // stale — re-fetch and re-render the fees screen, then show the
+    // receipt again in the fresh screen. If the refresh fails, fall back
+    // to showing the receipt on the current screen.
+    function refreshFeesAndShowReceipt(payment, m) {
+      var p = null;
+      try { p = Screens.fees(el); } catch (e) { p = null; }
+      if (p && typeof p.then === 'function') {
+        p.then(function () {
+          showReceipt(el, payment, gym, m);
+          var rb = el.querySelector('#receiptBox');
+          if (rb && rb.scrollIntoView) rb.scrollIntoView();
+        }, function () { showReceipt(el, payment, gym, m); });
+      } else {
+        showReceipt(el, payment, gym, m);
+      }
+    }
     form.addEventListener('submit', function (ev) {
       ev.preventDefault();
       var c = calc();
@@ -613,14 +630,14 @@
           global.Demo.update('members', payment2.memberId, { duePaise: Math.max(0, mDue(m) - c.paid) });
           toast(t('feeCollected'));
           payment2.settlesReceiptNo = c.settleReceiptNo;
-          showReceipt(el, payment2, gym, m);
+          refreshFeesAndShowReceipt(payment2, m);
           return;
         }
         DB.callStrict('collectFee', [dueInput]).then(function (res) {
           if (!res || !res.payment) { toast(t('error')); return; }
           toast(t('feeCollected'));
           res.payment.settlesReceiptNo = c.settleReceiptNo;
-          showReceipt(el, res.payment, gym, m);
+          refreshFeesAndShowReceipt(res.payment, m);
         }).catch(function (e) {
           var msg = (e && e.message) || '';
           if (msg.indexOf('GYM_READ_ONLY') !== -1) toast(t('readOnlyBanner'));
@@ -659,7 +676,7 @@
         var newEnd = new Date(payment.endDate);
         global.Demo.update('members', payment.memberId, { planId: planId, planEnd: newEnd.toISOString(), duePaise: Math.max(0, mDue(m) - c.paid), status: 'active', frozen: false });
         toast(t('feeCollected'));
-        showReceipt(el, payment, gym, m);
+        refreshFeesAndShowReceipt(payment, m);
         return;
       }
       // Store.collectFee(gymId, input) -> { payment, receiptNo }. It extends
@@ -668,7 +685,7 @@
       DB.callStrict('collectFee', [input]).then(function (res) {
         if (!res || !res.payment) { toast(t('error')); return; }
         toast(t('feeCollected'));
-        showReceipt(el, res.payment, gym, m);
+        refreshFeesAndShowReceipt(res.payment, m);
       }).catch(function (e) {
         var msg = (e && e.message) || '';
         if (msg.indexOf('GYM_READ_ONLY') !== -1) toast(t('readOnlyBanner'));

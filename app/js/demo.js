@@ -47,7 +47,14 @@
       ],
       payments: [
         { id: 'dpy1', receiptNo: 'UG-0001', createdAt: Date.now() - 2 * 3600000, memberId: 'dm1', memberName: 'Amit Sharma', memberNo: 'UG1001', planId: 'dp1', planName: 'Monthly', amountPaise: 100000, discountPaise: 0, paidPaise: 100000, duePaise: 0, mode: 'UPI', status: 'active' },
-        { id: 'dpy2', receiptNo: 'UG-0002', createdAt: Date.now() - 1 * 3600000, memberId: 'dm4', memberName: 'Sneha Patil', memberNo: 'UG1004', planId: 'dp3', planName: 'Half Yearly', amountPaise: 450000, discountPaise: 0, paidPaise: 450000, duePaise: 0, mode: 'Cash', status: 'active' }
+        { id: 'dpy2', receiptNo: 'UG-0002', createdAt: Date.now() - 1 * 3600000, memberId: 'dm4', memberName: 'Sneha Patil', memberNo: 'UG1004', planId: 'dp3', planName: 'Half Yearly', amountPaise: 450000, discountPaise: 0, paidPaise: 450000, duePaise: 0, mode: 'Cash', status: 'active' },
+        // Backing receipts for the two members who owe money (their
+        // member-level duePaise comes from these receipts). Without them
+        // the "Pay pending due" form finds no due receipt and hides the
+        // due box — the form then prefills the full plan price instead
+        // of the due (e.g. Priya: Rs 2,700 plan vs Rs 500 due).
+        { id: 'dpy3', receiptNo: 'UG-0003', createdAt: Date.now() - 3 * 3600000, memberId: 'dm2', memberName: 'Priya Nair', memberNo: 'UG1002', planId: 'dp2', planName: 'Quarterly', amountPaise: 270000, discountPaise: 0, paidPaise: 220000, duePaise: 50000, mode: 'UPI', status: 'active' },
+        { id: 'dpy4', receiptNo: 'UG-0004', createdAt: Date.now() - 4 * 3600000, memberId: 'dm3', memberName: 'Rahul Verma', memberNo: 'UG1003', planId: 'dp1', planName: 'Monthly', amountPaise: 100000, discountPaise: 0, paidPaise: 0, duePaise: 100000, mode: 'Cash', status: 'active' }
       ],
       attendance: [
         { id: 'da1', memberId: 'dm1', memberName: 'Amit Sharma', checkInAt: Date.now() - 2 * 3600000, checkOutAt: Date.now() - 1 * 3600000, source: 'manual' },
