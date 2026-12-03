@@ -699,10 +699,11 @@
 
       el.innerHTML =
         '<div class="card"><h2>' + esc(T('admin.title')) + '</h2><p class="muted">' + esc(T('admin.subtitle')) + '</p>' +
-        '<div class="stat-row"><span>' + esc(T('admin.totalGyms')) + '</span><span>' + totals.gyms + '</span></div>' +
-        '<div class="stat-row"><span>' + esc(T('admin.totalMembers')) + '</span><span>' + totals.members + '</span></div>' +
-        '<div class="stat-row"><span>' + esc(T('admin.totalFees')) + '</span><span>' + esc(fmtINR(totals.feesPaise)) + '</span></div>' +
-        '<div class="stat-row"><span>' + esc(T('admin.trialsEnding')) + '</span><span>' + totals.trialsEnding + '</span></div></div>' +
+        '<div class="stat-grid">' +
+        '<div class="stat"><div class="num">' + totals.gyms + '</div><div class="lbl">' + esc(T('admin.totalGyms')) + '</div></div>' +
+        '<div class="stat"><div class="num">' + totals.members + '</div><div class="lbl">' + esc(T('admin.totalMembers')) + '</div></div>' +
+        '<div class="stat"><div class="num">' + esc(fmtINR(totals.feesPaise)) + '</div><div class="lbl">' + esc(T('admin.totalFees')) + '</div></div>' +
+        '<div class="stat"><div class="num">' + totals.trialsEnding + '</div><div class="lbl">' + esc(T('admin.trialsEnding')) + '</div></div></div></div>' +
 
         '<div class="card"><h3>' + esc(T('admin.gyms')) + '</h3>' +
         '<button class="btn small" id="admin-new-gym" type="button">' + esc(T('adminNewGym')) + '</button>' +
