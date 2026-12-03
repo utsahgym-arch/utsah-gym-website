@@ -207,7 +207,11 @@
   }
 
   /* trialState(gym): Store.trialState when available, else a local
-   * derivation from subscription.status + trialEnd (Timestamp or ms). */
+   * derivation from subscription.status + trialEnd (Timestamp or ms).
+   * The local path mirrors Store's paid grace window: status 'active'
+   * with a paidUntil gets 7 days of grace past paidUntil, then
+   * read-only (7 * 86400000 mirrors Store.PAID_GRACE_DAYS — keep in sync).
+   * No paidUntil means active indefinitely, as Store does. */
   function trialState(gym) {
     if (!gym) return { state: 'read-only', daysLeft: 0, trialEnd: null };
     var r = store('trialState', [gym], null);
@@ -215,7 +219,16 @@
     var sub = gym.subscription || {};
     var end = toMs(gym.trialEnd);
     var daysLeft = end == null ? 0 : Math.max(0, Math.ceil((end - Date.now()) / 86400000));
-    if (sub.status === 'active') return { state: 'active', daysLeft: Infinity, trialEnd: end };
+    if (sub.status === 'active') {
+      var paidUntil = toMs(sub.paidUntil);
+      if (paidUntil != null) {
+        var now = Date.now();
+        var graceEnd = paidUntil + 7 * 86400000;
+        if (now > graceEnd) return { state: 'read-only', daysLeft: 0, trialEnd: end };
+        if (now > paidUntil) return { state: 'grace', daysLeft: Math.max(0, Math.ceil((graceEnd - now) / 86400000)), trialEnd: end };
+      }
+      return { state: 'active', daysLeft: Infinity, trialEnd: end };
+    }
     if (sub.status === 'read-only') return { state: 'read-only', daysLeft: 0, trialEnd: end };
     if (end != null && Date.now() > end) return { state: 'read-only', daysLeft: 0, trialEnd: end };
     return { state: sub.status || 'trial', daysLeft: daysLeft, trialEnd: end };
@@ -284,6 +297,23 @@
       }
       bannerText += ' ' + t('readOnlyBannerContact') + ' utsahgym@gmail.com.';
       html += '<div class="banner readonly">' + esc(bannerText) + '</div>';
+    } else if (gym) {
+      // Paid grace window (paidUntil passed, within 7 days): the app
+      // still works, but warn that payment is due — amount, grace days
+      // left, and whom to contact. No UPI ID here either.
+      var ts = trialState(gym);
+      if (ts && ts.state === 'grace') {
+        var dueG = store('effectivePricePaise', [gym.subscription || {}], null);
+        var graceText = t('graceBanner');
+        if (typeof dueG === 'number' && dueG > 0) {
+          graceText += ' ' + t('readOnlyBannerDue') + ': ' + fmtINR(dueG) + '.';
+        }
+        if (typeof ts.daysLeft === 'number') {
+          graceText += ' ' + t('graceBannerDays') + ': ' + ts.daysLeft + ' ' + t('days') + '.';
+        }
+        graceText += ' ' + t('readOnlyBannerContact') + ' utsahgym@gmail.com.';
+        html += '<div class="banner grace">' + esc(graceText) + '</div>';
+      }
     }
     box.innerHTML = html;
     var ex = global.document.getElementById('exitDemoBtn');

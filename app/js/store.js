@@ -24,6 +24,12 @@
 //   * Trial auto-close is DERIVED, not a background job: Store.trialState()
 //     / Store.isReadOnly() compute it from trialEnd, the UI blocks fee
 //     collection, and firestore.rules deny payment creates past trialEnd.
+//   * Paid auto-cut is DERIVED the same way (3 Dec 2026): a paid gym
+//     stays 'active' until paidUntil, then gets a 7-day grace window
+//     (PAID_GRACE_DAYS), then computes as read-only. The Firestore
+//     payment-create rule still covers trial expiry ONLY — the paid-expiry
+//     extension is written out in DATA_MODEL.md and NOT yet deployed
+//     (firestore.rules is untouched by this build).
 //   * List filtering/search is client-side in Phase 1 (whole collection is
 //     read, then filtered in JS). Fine for a single gym's data volume;
 //     server-side queries/pagination are a later optimisation.
@@ -43,6 +49,11 @@ import {
 } from "./config.js";
 
 export const DAY_MS = 86400000;
+export const PAID_GRACE_DAYS = 7;
+// Paid-until grace window (3 Dec 2026): a paid gym whose paidUntil has
+// passed stays usable for 7 more days (same length as the one 7-day
+// trial extension), then auto-cuts to read-only. Derived, never stored,
+// no background job — same pattern as the trial auto-close.
 // One billing cycle, in ms. Monthly = 30 days, yearly = 365 days — the
 // paid-until date a "Mark paid" records (see markPaid / paidUntilFor).
 export const BILLING_CYCLE_MS = { monthly: 30 * DAY_MS, yearly: 365 * DAY_MS };
@@ -106,10 +117,15 @@ function toMs(v) {
  * Trial state machine. `gym` is a gym doc (subscription + trialEnd).
  * nowMs defaults to Date.now(); tests pass mocked dates.
  *   trial  : status 'trial' and now <= trialEnd
- *   active : a paid plan (status 'active')
- *   grace  : status 'grace' (payment failed / lapsed, grace window running)
- *   read-only: status 'trial' and now > trialEnd (day 15+), or status 'read-only'
+ *   active : status 'active' and (no paidUntil, or now <= paidUntil)
+ *   grace  : status 'active' and paidUntil < now <= paidUntil + 7 days
+ *            (derived from paidUntil — never stored), or status 'grace'
+ *            (payment failed / lapsed, stored grace window running)
+ *   read-only: status 'active' and now > paidUntil + 7 days (paid auto-cut),
+ *            or status 'trial' and now > trialEnd (day 15+), or status 'read-only'
  * daysLeft counts whole days remaining in the current window (0 when over).
+ * During grace the gym is still usable (isReadOnly is false); after grace
+ * it is read-only exactly like a trial that ended.
  */
 export function trialState(gym, nowMs = Date.now()) {
   if (!gym) return { state: "read-only", daysLeft: 0, trialEnd: null };
@@ -119,7 +135,21 @@ export function trialState(gym, nowMs = Date.now()) {
   const daysLeft = (end) =>
     end == null ? 0 : Math.max(0, Math.ceil((end - nowMs) / DAY_MS));
   if (sub.status === "active") {
-    return { state: "active", daysLeft: Infinity, trialEnd };
+    // Paid plan: cut off 7 days after paidUntil (derived grace window).
+    // No paidUntil (e.g. set active via setPlan without a payment) means
+    // active indefinitely — the safe default, preserves old behaviour.
+    const paidUntil = toMs(sub.paidUntil);
+    if (paidUntil == null) {
+      return { state: "active", daysLeft: Infinity, trialEnd };
+    }
+    if (nowMs <= paidUntil) {
+      return { state: "active", daysLeft: Infinity, trialEnd };
+    }
+    const paidGraceEnd = paidUntil + PAID_GRACE_DAYS * DAY_MS;
+    if (nowMs <= paidGraceEnd) {
+      return { state: "grace", daysLeft: daysLeft(paidGraceEnd), trialEnd };
+    }
+    return { state: "read-only", daysLeft: 0, trialEnd };
   }
   if (sub.status === "grace") {
     return { state: "grace", daysLeft: daysLeft(graceEnd || trialEnd), trialEnd };
@@ -1187,7 +1217,10 @@ export function createStore(f, getActor) {
    * stores the payment itself as subscription.lastPayment
    * { amountPaise, method, reference, paidAt }. The custom price, if
    * any, is preserved. This is what lifts a read-only gym back to
-   * active after its trial ended. Returns { subscription, paidUntil }.
+   * active after its trial ended. It also clears any stored top-level
+   * graceEnd, so a re-paid gym never shows stale grace (the derived
+   * grace window for status 'active' is computed from paidUntil and
+   * ignores graceEnd, but the field must not linger).
    */
   async function markPaid(gymId, opts) {
     const gym = await getGym(gymId);
@@ -1215,7 +1248,7 @@ export function createStore(f, getActor) {
         paidAt: f.timestamp(paidAtMs),
       },
     };
-    await f.updateDoc(gymDocRef(gymId), { subscription: sub, updatedAt: f.now() });
+    await f.updateDoc(gymDocRef(gymId), { subscription: sub, graceEnd: null, updatedAt: f.now() });
     await writeLog(gymId, "subscription", "mark-paid",
       `Payment recorded: ₹${paiseToRupees(amount)} via ${o.method}, paid until ${formatDateIN(paidUntil)}`,
       gym.subscription, sub);

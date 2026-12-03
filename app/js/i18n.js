@@ -366,7 +366,10 @@
     adminPinLocked: { mr: '५ वेळा चुकीचा पिन — पिन १५ मिनिटांसाठी बंद आहे.', hi: '५ बार गलत पिन — पिन १५ मिनट के लिए बंद है।', en: 'Wrong PIN 5 times — the PIN is locked for 15 minutes.' },
     adminPinLockedUntil: { mr: 'पुन्हा प्रयत्न करा', hi: 'फिर से कोशिश करें', en: 'Try again after' },
     readOnlyBannerDue: { mr: 'देय रक्कम', hi: 'देय राशि', en: 'Amount due' },
-    readOnlyBannerContact: { mr: 'पैसे भरण्यासाठी Utsah Gym ला संपर्क करा', hi: 'भुगतान के लिए Utsah Gym से संपर्क करें', en: 'To pay, contact Utsah Gym at' }
+    readOnlyBannerContact: { mr: 'पैसे भरण्यासाठी Utsah Gym ला संपर्क करा', hi: 'भुगतान के लिए Utsah Gym से संपर्क करें', en: 'To pay, contact Utsah Gym at' },
+    // Paid grace window (7 days past paidUntil): warning banner, app still works.
+    graceBanner: { mr: 'पैसे भरण्याची मुदत संपली आहे. सवलत कालावधी सुरू आहे — ॲप अजून वापरता येईल.', hi: 'भुगतान की अवधि समाप्त हो गई है। छूट अवधि चल रही है — ऐप अभी भी इस्तेमाल किया जा सकता है।', en: 'Your payment is overdue. The grace period is running — the app still works.' },
+    graceBannerDays: { mr: 'सवलतीचे उरलेले दिवस', hi: 'छूट के बचे दिन', en: 'Grace days left' }
   };
 
   var DICT3 = {

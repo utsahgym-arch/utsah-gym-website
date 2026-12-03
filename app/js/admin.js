@@ -697,6 +697,15 @@
         var trialStart = (trial && (trial.trialStart || trial.startDate)) || g.trialStart || null;
         var state = deriveState(trial || g, new Date());
         var left = daysLeft(trialEnd, new Date());
+        // Days left shows the grace window for a paid gym in grace (the
+        // trial end is long past, so the trial-based count would be a
+        // large negative number); a paid gym past grace shows 0. Trial
+        // gyms keep the trial-end-based count above (trialsEnding uses
+        // it, and the trial behaviour must not change).
+        if (trial && typeof trial.daysLeft === 'number' && isFinite(trial.daysLeft)) {
+          if (state === 'grace') left = trial.daysLeft;
+          else if (state === 'read-only') left = 0;
+        }
         var members = (usage && (usage.membersAdded != null ? usage.membersAdded : usage.members)) || 0;
         var fees = (usage && (usage.feesCollectedPaise != null ? usage.feesCollectedPaise : usage.feesCollected)) || 0;
         var lastActive = (usage && (usage.lastActive || usage.lastActiveAt)) || g.lastActive || null;
