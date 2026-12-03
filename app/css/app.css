@@ -100,6 +100,34 @@ nav.bottomnav button.hidden { display: none; }
 .chip.amber { background: #451a03; color: #fed7aa; }
 .chip.grey { background: #292524; color: #d6d3d1; }
 
+/* Super Admin panel (3 Dec 2026): the panel's own classes had no rules at
+ * all, so labels and values ran together ("Total gyms0") and the gyms
+ * table squeezed on phones. All colours come from the theme variables, so
+ * the panel looks right in dark and light mode. */
+.stat-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: 12px 0 4px; }
+.stat-grid .stat .num { overflow-wrap: break-word; }
+.stat-row { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; padding: 8px 0; border-bottom: 1px solid var(--border); }
+.stat-row:last-child { border-bottom: none; }
+.stat-row span { min-width: 0; }
+.stat-row span:last-child { text-align: right; font-weight: 700; overflow-wrap: anywhere; }
+.table-wrap { overflow-x: auto; -webkit-overflow-scrolling: touch; margin: 8px 0 4px; }
+.data-table { width: 100%; border-collapse: collapse; font-size: 15px; }
+.data-table th, .data-table td { padding: 8px 10px; text-align: left; border-bottom: 1px solid var(--border); white-space: nowrap; }
+.data-table thead th { color: var(--muted); font-size: 14px; }
+.list { margin: 4px 0; }
+.list-row { display: flex; gap: 12px; justify-content: space-between; align-items: flex-start; padding: 10px 0; border-bottom: 1px solid var(--border); }
+.list-row:last-child { border-bottom: none; }
+.list-row > div:first-child { flex: 1; min-width: 0; overflow-wrap: break-word; }
+.row-actions { flex: none; display: flex; gap: 8px; align-items: center; }
+.field > span { display: block; font-weight: 600; margin-bottom: 4px; }
+.field.check { display: flex; align-items: center; gap: 10px; margin: 8px 0; font-weight: 400; }
+.field.check input { width: auto; min-width: 24px; min-height: 24px; margin: 0; flex: none; }
+.toolbar { display: flex; gap: 10px; flex-wrap: wrap; align-items: flex-end; margin: 10px 0; }
+.toolbar label { flex: 1 1 150px; min-width: 0; margin: 0; }
+.toolbar .btn { width: auto; flex: 0 0 auto; margin: 0; }
+.feature-grid { display: grid; grid-template-columns: 1fr; gap: 4px 12px; }
+.notice { background: var(--card2); border: 1px solid var(--border); border-radius: var(--radius); padding: 12px 14px; margin: 10px 0; }
+
 /* Buttons */
 .btn {
   display: inline-block; width: 100%;
@@ -196,6 +224,8 @@ textarea { min-height: 84px; resize: vertical; }
 @media (min-width: 640px) {
   body { font-size: 18px; }
   main#screen { padding-bottom: 110px; }
+  .stat-grid { grid-template-columns: repeat(4, 1fr); }
+  .feature-grid { grid-template-columns: 1fr 1fr; }
 }
 
 /* Light theme (round 2): applied when <html data-theme="light">.
