@@ -97,8 +97,34 @@
     } catch (e) { noteMissing(name); return fallback; }
   }
 
-  /* storeAsync(name, args, fallback): always returns a Promise. */
+  /* storeAsync(name, args, fallback): always returns a Promise.
+   * Demo mode: the real Store needs a signed-in owner and there is no
+   * 'demo-gym' doc in Firestore, so settings read/write go to Demo's
+   * in-memory settings instead. Without this the Settings save fails
+   * silently in demo (the catch below swallows it) while the screen
+   * still shows "saved" — live bug, 3 Dec 2026. */
   function storeAsync(name, args, fallback) {
+    if (demoMode) {
+      if (name === 'getSettings') {
+        var D = global.Demo;
+        if (D && typeof D.getSettings === 'function') {
+          try { return Promise.resolve(D.getSettings() || {}); } catch (e) { return Promise.resolve({}); }
+        }
+        return Promise.resolve({});
+      }
+      if (name === 'saveSettings') {
+        var D2 = global.Demo;
+        if (D2 && typeof D2.saveSettings === 'function') {
+          try { D2.saveSettings((args && args[1]) || {}); } catch (e) {}
+        }
+        return Promise.resolve(true);
+      }
+      if (name === 'updateGym') {
+        var g = (global.Demo && typeof global.Demo.sampleGym === 'function') ? global.Demo.sampleGym() : null;
+        if (g) Object.assign(g, (args && args[1]) || {});
+        return Promise.resolve(true);
+      }
+    }
     var S = global.Store;
     if (!S || typeof S[name] !== 'function') { noteMissing(name); return Promise.resolve(fallback); }
     try {

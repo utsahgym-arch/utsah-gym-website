@@ -114,6 +114,17 @@
 
   var sample = buildSample();
 
+  /* Demo settings (in-memory only): the App Settings screen (app.js) and
+   * the GST screen (gst.js) both read/write settings in demo mode, and
+   * they must share ONE object. The real Store needs a signed-in owner,
+   * so in demo mode settings live here. (Bug, 3 Dec 2026: the Settings
+   * save went to the real Store, failed silently without auth, showed
+   * "saved" anyway, and the GSTIN was empty again on re-render — so the
+   * GST invoice form stayed blocked in demo.) */
+  var demoSettings = null;
+  function getSettings() { return Object.assign({}, demoSettings || {}); }
+  function saveSettings(patch) { demoSettings = Object.assign({}, demoSettings || {}, patch || {}); return true; }
+
   function sampleGym() { return sample.gym; }
   function list(kind) { return (sample[kind] || []).slice(); }
   function add(kind, rec) {
@@ -164,6 +175,7 @@
   function exit() {
     active = false;
     sample = buildSample();
+    demoSettings = null; // fresh demo starts with blank settings
     if (global.App) global.App.setDemo(false);
     if (global.App) global.App.showScreen('login');
   }
@@ -173,6 +185,7 @@
     isActive: function () { return active; },
     sampleGym: sampleGym,
     list: list, add: add, update: update, remove: remove,
+    getSettings: getSettings, saveSettings: saveSettings,
     loadSample: loadSample, clearSample: clearSample
   };
 })(typeof window !== 'undefined' ? window : globalThis);

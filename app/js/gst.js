@@ -66,7 +66,7 @@
       'gst.registerNote': 'महिन्याची विक्री नोंदवही — सीएला द्यायला सीएसव्ही किंवा पीडीएफ डाऊनलोड करा.',
       'gst.downloadCsv': 'सीएसव्ही डाऊनलोड करा',
       'gst.downloadPdf': 'पीडीएफ डाऊनलोड करा',
-      'gst.viewPdf': 'पीडीएफ पहा',
+      'gst.viewPdf': 'PDF डाउनलोड करा',
       'gst.pdfUnavailable': 'पीडीएफ अजून उपलब्ध नाही. कृपया नंतर प्रयत्न करा.',
       'gst.noInvoices': 'अजून एकही इनव्हॉइस नाही.',
       'gst.noRegister': 'या महिन्यात अजून नोंदी नाहीत.',
@@ -120,7 +120,7 @@
       'gst.registerNote': 'महीने का बिक्री रजिस्टर — सीए को देने के लिए सीएसवी या पीडीएफ डाउनलोड करें।',
       'gst.downloadCsv': 'सीएसवी डाउनलोड करें',
       'gst.downloadPdf': 'पीडीएफ डाउनलोड करें',
-      'gst.viewPdf': 'पीडीएफ देखें',
+      'gst.viewPdf': 'PDF डाउनलोड करें',
       'gst.pdfUnavailable': 'पीडीएफ अभी उपलब्ध नहीं है। कृपया बाद में कोशिश करें।',
       'gst.noInvoices': 'अभी कोई इनवॉइस नहीं है।',
       'gst.noRegister': 'इस महीने अभी कोई प्रविष्टि नहीं है।',
@@ -174,7 +174,7 @@
       'gst.registerNote': 'Monthly sales register — download CSV or PDF to give to the CA.',
       'gst.downloadCsv': 'Download CSV',
       'gst.downloadPdf': 'Download PDF',
-      'gst.viewPdf': 'View PDF',
+      'gst.viewPdf': 'Download PDF',
       'gst.pdfUnavailable': 'PDF is not available yet. Please try again later.',
       'gst.noInvoices': 'No invoices yet.',
       'gst.noRegister': 'No entries this month yet.',
@@ -326,15 +326,26 @@
       return await callStore.apply(null, [name, id].concat(args));
     }
     /* Demo-mode equivalents (in-memory sample data only, nothing saved).
-     * demoSettings holds what the demo user typed into GST Settings, so
-     * entering a GSTIN in the demo actually unlocks the invoice form. */
-    var demoSettings = null;
+     * Settings live in Demo (one shared object — see demo.js): the App
+     * Settings screen and this GST screen must see the same GSTIN, or a
+     * GSTIN saved in Settings never unlocks the invoice form in demo. */
+    var demoSettings = null; // fallback mirror, used only if Demo lacks settings
+    function demoSettingsGet() {
+      var D = window.Demo;
+      if (D && typeof D.getSettings === 'function') { try { return D.getSettings() || {}; } catch (e) { return demoSettings || {}; } }
+      return demoSettings || {};
+    }
+    function demoSettingsSave(patch) {
+      var D = window.Demo;
+      if (D && typeof D.saveSettings === 'function') { try { D.saveSettings(patch || {}); } catch (e) {} }
+      demoSettings = Object.assign({}, demoSettings || {}, patch || {});
+    }
     async function demoCall(name, args) {
       var D = window.Demo;
       var list = function (kind) { return (D && typeof D.list === 'function') ? D.list(kind) : []; };
       switch (name) {
         case 'getSettings':
-          return Object.assign({ gstin: '', legalName: 'Power Fitness Gym', state: 'Maharashtra', address: '', taxRate: 18, sac: '', branchCode: 'MAIN' }, demoSettings || {});
+          return Object.assign({ gstin: '', legalName: 'Power Fitness Gym', state: 'Maharashtra', address: '', taxRate: 18, sac: '', branchCode: 'MAIN' }, demoSettingsGet());
         case 'listInvoices': return list('invoices');
         case 'listCreditNotes': {
           var out = [];
@@ -345,7 +356,7 @@
           });
           return out.sort(function (a, b) { return (b.createdAt || 0) - (a.createdAt || 0); });
         }
-        case 'saveSettings': demoSettings = Object.assign({}, demoSettings || {}, args[0] || {}); return true;
+        case 'saveSettings': demoSettingsSave(args[0] || {}); return true;
         case 'salesRegister': {
           var month = args[0];
           var invs = list('invoices').filter(function (i) { return (i.monthKey || '') === month; });
