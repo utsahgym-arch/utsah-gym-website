@@ -30,6 +30,10 @@
 //     trialExtensionUsed and graceEnd are unchanged. Only a superadmin may
 //     change them (setPlan / extendTrial). This is what makes extendTrial
 //     and setPlan Super Admin-only server-side in Phase 1.
+//   * Delete gym: a superadmin may delete a gym doc (panel "Delete gym"
+//     button, 3 Dec 2026). The doc alone is deleted — subcollections stay
+//     as orphans, unreachable through the app; purge them from the
+//     console. The owner's Auth account is NOT deleted by this.
 //   * Staff PIN / role checks are UI-level in Phase 1 (see DATA_MODEL.md).
 //     These rules do NOT enforce per-staff permissions.
 // ============================================================================
@@ -94,7 +98,16 @@ service cloud.firestore {
         && request.resource.data.trialExtensionUsed == resource.data.trialExtensionUsed
         && request.resource.data.graceEnd == resource.data.graceEnd;
       allow update: if isSuperAdmin();
-      allow delete: if false; // gyms are never hard-deleted
+      // Delete: Super Admin only (the panel's "Delete gym" button).
+      // Deletes the gym DOC only — Firestore never cascade-deletes
+      // subcollections, so the gym's members/fees/payments docs stay
+      // stored as orphans. They become unreachable through the app
+      // (every subcollection rule needs the parent doc: isOwner and
+      // the supportConsent check both get() it), but a true purge
+      // needs the console's recursive delete. The owner's Auth account
+      // is NOT deleted (the client SDK cannot delete it); with no gym
+      // linked, their sign-in lands on the link-gym screen.
+      allow delete: if isSuperAdmin();
 
       // -- Per-gym meta (receipt/member/invoice counters) -------------------
       match /meta/{docId} {
