@@ -22,6 +22,12 @@
 (function () {
   'use strict';
 
+  // CA-confirmed 4 Dec 2026: gym/fitness services are 5% WITHOUT ITC
+  // (56th GST Council, Notification 15/2025-CT(R)); SAC 999723 confirmed.
+  // These are the defaults wherever a gym has not set its own values.
+  var GST_DEFAULT_RATE = 5;
+  var GST_DEFAULT_SAC = '999723';
+
   var KEYS = {
     mr: {
       'gst.title': 'जीएसटी इनव्हॉइस',
@@ -345,7 +351,7 @@
       var list = function (kind) { return (D && typeof D.list === 'function') ? D.list(kind) : []; };
       switch (name) {
         case 'getSettings':
-          return Object.assign({ gstin: '', legalName: 'Power Fitness Gym', state: 'Maharashtra', address: '', taxRate: 18, sac: '', branchCode: 'MAIN' }, demoSettingsGet());
+          return Object.assign({ gstin: '', legalName: 'Power Fitness Gym', state: 'Maharashtra', address: '', taxRate: GST_DEFAULT_RATE, sac: GST_DEFAULT_SAC, branchCode: 'MAIN' }, demoSettingsGet());
         case 'listInvoices': return list('invoices');
         case 'listCreditNotes': {
           var out = [];
@@ -394,7 +400,7 @@
           var seq = list('invoices').reduce(function (s, i) { return s + ((i.creditNotes || []).length); }, 0) + 1;
           var split = cdata.taxable != null || cdata.taxablePaise != null
             ? { taxable: Number(cdata.taxablePaise != null ? cdata.taxablePaise : cdata.taxable) || 0, cgst: Number(cdata.cgstPaise != null ? cdata.cgstPaise : cdata.cgst) || 0, sgst: Number(cdata.sgstPaise != null ? cdata.sgstPaise : cdata.sgst) || 0, igst: Number(cdata.igstPaise != null ? cdata.igstPaise : cdata.igst) || 0 }
-            : splitTax(Number(cdata.amountPaise) || 0, 18, true);
+            : splitTax(Number(cdata.amountPaise) || 0, GST_DEFAULT_RATE, true);
           var note = {
             id: 'cn_' + Date.now(),
             creditNoteNo: creditNoteNumber('MAIN', new Date(), seq),
@@ -502,8 +508,8 @@
         fieldRow(T('gst.legalName'), '<input name="legalName" value="' + esc(settings.legalName || settings.gymName || '') + '">') +
         fieldRow(T('gst.state'), '<select name="state">' + stateOptions(settings.state || 'Maharashtra') + '</select>') +
         fieldRow(T('gst.address'), '<textarea name="address">' + esc(settings.address || '') + '</textarea>') +
-        fieldRow(T('gst.taxRate'), '<input name="taxRate" type="number" min="0" max="28" step="0.01" value="' + esc(settings.taxRate != null ? settings.taxRate : 18) + '">') +
-        fieldRow(T('gst.sac'), '<input name="sac" value="' + esc(settings.sac || '') + '">') +
+        fieldRow(T('gst.taxRate'), '<input name="taxRate" type="number" min="0" max="28" step="0.01" value="' + esc(settings.taxRate != null ? settings.taxRate : GST_DEFAULT_RATE) + '">') +
+        fieldRow(T('gst.sac'), '<input name="sac" value="' + esc(settings.sac || GST_DEFAULT_SAC) + '">') +
         fieldRow(T('gst.branchCode'), '<input name="branchCode" value="' + esc(settings.branchCode || 'MAIN') + '">') +
         '<button type="submit" class="btn primary">' + esc(T('gst.save')) + '</button></form>' +
         ((settings.gstin || '').trim() ? '' : '<p class="notice"><strong>' + esc(T('gst.gstPendingNote')) + '</strong></p>') + '</div>' +
@@ -621,7 +627,7 @@
         return '<option value="' + esc(r.id || '') + '" data-amount="' + (r.amountPaise || 0) + '" data-member="' + esc(r.memberName || '') + '">' +
           esc(fmtDate(r.date || r.createdAt) + ' · ' + (r.memberName || '') + ' · ' + fmtMoney(r.amountPaise || 0)) + '</option>';
       }).join('');
-      var rate = settings.taxRate != null ? settings.taxRate : 18;
+      var rate = settings.taxRate != null ? settings.taxRate : GST_DEFAULT_RATE;
 
       el.innerHTML = '<div class="card"><h2>' + esc(T('gst.newInvoice')) + '</h2>' +
         '<p class="notice"><strong>' + esc(T('gst.draftNote')) + '</strong></p>' +
@@ -678,7 +684,7 @@
           reverseCharge: false, // Rule 46(p): gym membership is not reverse charge
           branchCode: settings.branchCode || 'MAIN',
           date: new Date().toISOString(),
-          taxRate: rate, sac: settings.sac || '',
+          taxRate: rate, sac: settings.sac || GST_DEFAULT_SAC,
           taxable: split.taxable, cgst: split.cgst, sgst: split.sgst, igst: split.igst,
           totalPaise: split.total,
           // invoiceNo is assigned by Store from the per-branch + FY series.
@@ -738,7 +744,7 @@
         var memberName = String(fd.get('memberName') || '').trim();
         var amountPaise = Math.round((Number(fd.get('amountRs')) || 0) * 100);
         if (!memberName || !amountPaise) { toast(T('gst.required')); return; }
-        var rate = settings.taxRate != null ? settings.taxRate : 18;
+        var rate = settings.taxRate != null ? settings.taxRate : GST_DEFAULT_RATE;
         // The tax split follows the ORIGINAL invoice: an inter-State
         // invoice was IGST, a same-State one CGST+SGST.
         var orig = null;

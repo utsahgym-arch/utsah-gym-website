@@ -1421,7 +1421,7 @@ export function createStore(f, getActor) {
     if (!String(settings.gstin || "").trim()) throw new Error("GSTIN_NOT_SET");
     const now = f.now();
     const totalPaise = Number(data.totalPaise) || 0;
-    const taxRate = Number(data.taxRate) || 18;
+    const taxRate = Number(data.taxRate) || 5; // CA 4 Dec 2026: gym services 5% without ITC
     const isInterState = !!data.isInterState;
     const taxPaise = Math.round((totalPaise * taxRate) / (100 + taxRate));
     // Invoice number series per branch + financial year, as the GST screen
