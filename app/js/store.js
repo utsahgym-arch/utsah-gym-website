@@ -557,7 +557,7 @@ export function createStore(f, getActor) {
     const planPricePaise = Number(input.amountPaise) || 0;
     const discountPaise = Number(input.discountPaise) || 0;
     const paidPaise = Number(input.paidPaise) || 0;
-    // Joining fee — first payment only (Rajendra, 3 Dec 2026). The Store
+    // Joining fee — first payment only (owner, 3 Dec 2026). The Store
     // is the authority: the form shows the same rule for display, but the
     // record is decided here. A due-settling payment (settlesPaymentId)
     // has no plan, so it never carries a joining fee either.

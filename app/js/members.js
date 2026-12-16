@@ -10,7 +10,7 @@
  * description, active }; payment { receiptNo 'UG-0001…', memberId,
  * memberName, planId, planName, amountPaise (= plan price + joining fee
  * on a first payment, else plan price), joiningFeePaise (0 except on the
- * member's first payment — Rajendra, 3 Dec 2026), discountPaise, paidPaise,
+ * member's first payment — owner, 3 Dec 2026), discountPaise, paidPaise,
  * duePaise, mode, startDate, endDate, status 'active'|'cancelled',
  * createdAt (ms) }; attendance { memberId, memberName, checkInAt,
  * checkOutAt (ms, null = inside), source, expiredWarning,
@@ -134,7 +134,7 @@
   /* ---------- round 2 pure helpers (tested) ---------- */
   /* firstPaymentJoiningFee(plan, payments, memberId): the joining fee
    * for a payment — the plan's joiningFeePaise, but ONLY on the member's
-   * first payment (Rajendra, 3 Dec 2026). A member with any prior
+   * first payment (owner, 3 Dec 2026). A member with any prior
    * non-cancelled payment never pays it again, even if the plan changed;
    * a cancelled-only history counts as no payment. The collect form and
    * the demo path use this helper for display; Store.collectFee enforces

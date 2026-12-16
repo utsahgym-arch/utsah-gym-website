@@ -410,7 +410,7 @@
     if (/OWNER_ACCOUNT_NEEDS_EMAIL_PASSWORD/.test(hay)) return 'adminErrEmail';
     return 'adminCreateFailed';
   }
-  // Plain-text block Rajendra shares on WhatsApp: gym ID + sign-in email
+  // Plain-text block the owner shares on WhatsApp: gym ID + sign-in email
   // + temporary password + app link. Labels come from t() (current
   // language); the values (ID, email, password, URL) are literal.
   function buildShareText(d, t) {
@@ -592,7 +592,7 @@
      * browser's localStorage, not Firestore: no top-level collection is
      * writable by a Super Admin under the current firestore.rules (only
      * announcements are), and a new collection would need a rules
-     * redeploy. Rajendra enters them once per browser/device; the
+     * redeploy. The owner enters them once per browser/device; the
      * reminder message reads them from the same browser. If they are
      * not set, the message falls back to "contact us" with
      * utsahgym@gmail.com — never a fake UPI ID. */
@@ -1174,7 +1174,7 @@
         return '<option value="' + p + '"' + (p === planNow ? ' selected' : '') + '>' + label + '</option>';
       }).join('');
       // Pre-trial-end WhatsApp message: shown while the gym is not paid
-      // (trial ending, or already read-only / grace) so Rajendra can
+      // (trial ending, or already read-only / grace) so the owner can
       // copy it and send it to the owner before the trial runs out.
       var reminderHtml = '';
       if (row.state !== 'active') {

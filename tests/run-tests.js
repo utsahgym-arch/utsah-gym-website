@@ -153,7 +153,7 @@ let r1, r2;
   check("overpayment refused", overErr === "FEE_PAID_PLUS_DISCOUNT_EXCEEDS_AMOUNT");
 }
 
-console.log("\n== Joining fee — first payment only (Rajendra, 3 Dec 2026) ==");
+console.log("\n== Joining fee — first payment only (owner, 3 Dec 2026) ==");
 {
   const planJoin = await Store.savePlan(GYM, { name: "Monthly + Joining", durationDays: 30, pricePaise: 100000, joiningFeePaise: 50000, includesPT: false });
   // 1. First payment includes the joining fee: plan ₹1,000 + joining ₹500.

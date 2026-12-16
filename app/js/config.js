@@ -23,7 +23,7 @@ export const HAS_REAL_FIREBASE_CONFIG = Object.values(FIREBASE_CONFIG).every(
   (v) => v && v !== "PASTE-FROM-FIREBASE-CONSOLE"
 );
 
-// --- Trial & business constants (confirmed by Rajendra) ---------------------
+// --- Trial & business constants (confirmed by the owner) ---------------------
 export const TRIAL_DAYS = 14; // 14-day free trial, no card. Day 15 = read-only.
 export const TRIAL_EXTENSION_DAYS = 7; // ONE 7-day extension only, and only
 // for gyms that actually used the trial (members added AND fees collected).
