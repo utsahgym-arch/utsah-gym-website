@@ -418,7 +418,7 @@
   <div class="sheet">
     <div class="sheet-head"><h3>Fee Receipt</h3><button class="x" data-close aria-label="बंद करा">✕</button></div>
     <div class="receipt" id="receiptBody"></div>
-    <button class="btn wa block" style="margin-top:12px" data-toast="Receipt WhatsApp वर पाठवली (Demo)">Receipt WhatsApp वर पाठवा</button>
+    <button class="btn wa block" style="margin-top:12px" data-toast="Receipt WhatsApp वर तयार आहे (Demo)">Receipt WhatsApp वर पाठवा</button>
     <button class="btn ghost block" style="margin-top:9px" data-close>बंद करा</button>
   </div>
 </div>
@@ -1013,7 +1013,7 @@
   "Fee reminders are ready — send each on WhatsApp in one tap (Demo)"
  ],
  "Renewal आठवण तयार आहे (Demo)": [
-  "रिन्युअल आठवण पाठवली (डेमो)",
+  "रिन्युअल आठवण तयार आहे — एक-एक करून WhatsApp वर पाठवा (डेमो)",
   "रिन्यूअल रिमाइंडर तैयार है — एक-एक करके WhatsApp पर भेजें (डेमो)",
   "Renewal reminders are ready — send each on WhatsApp in one tap (Demo)"
  ],
@@ -1028,14 +1028,14 @@
   "The website doesn't open separately in the demo — in the real app you can share this link on WhatsApp"
  ],
  "WhatsApp वर आठवण तयार आहे (Demo)": [
-  "WhatsApp वर आठवण पाठवली (डेमो)",
-  "WhatsApp पर रिमाइंडर भेजा गया (डेमो)",
-  "WhatsApp reminder sent (Demo)"
+  "WhatsApp आठवण तयार आहे — एका टॅपमध्ये पाठवा (डेमो)",
+  "WhatsApp रिमाइंडर तैयार है — एक टैप में भेजें (डेमो)",
+  "WhatsApp reminder is ready — send it in one tap (Demo)"
  ],
- "Receipt WhatsApp वर पाठवली (Demo)": [
-  "रिसीट WhatsApp वर पाठवली (डेमो)",
-  "रसीद WhatsApp पर भेजी गई (डेमो)",
-  "Receipt sent on WhatsApp (Demo)"
+ "Receipt WhatsApp वर तयार आहे (Demo)": [
+  "रिसीट तयार आहे — एका टॅपमध्ये WhatsApp वर पाठवा (डेमो)",
+  "रसीद तैयार है — एक टैप में WhatsApp पर भेजें (डेमो)",
+  "Receipt is ready — send it on WhatsApp in one tap (Demo)"
  ],
  "नाव किंवा मोबाईल शोधा…": [
   "नाव किंवा मोबाईल शोधा…",
@@ -1327,10 +1327,10 @@
   " (डेमो)",
   " (Demo)"
  ],
- "WhatsApp आठवण पाठवली: ": [
-  "WhatsApp आठवण पाठवली: ",
-  "WhatsApp रिमाइंडर भेजा गया: ",
-  "WhatsApp reminder sent to "
+ "WhatsApp आठवण तयार आहे: ": [
+  "WhatsApp आठवण तयार आहे: ",
+  "WhatsApp रिमाइंडर तैयार है: ",
+  "WhatsApp reminder is ready for "
  ],
  "Utsah Gym Demo": [
   "Utsah Gym डेमो",
@@ -1421,7 +1421,7 @@
     return '<button class="item row" data-member="'+m.id+'"><span class="avatar '+m.cls+'">'+m.init+'</span><span class="grow"><span class="name">'+m.name+'</span><br><span class="sub">'+t(m.plan)+' • '+m.valid+' '+t("पर्यंत")+'</span></span>'+tagFor(m)+'</button>';
   }
   function dueRow(m,btn){
-    return '<div class="item row"><span class="avatar '+m.cls+'">'+m.init+'</span><span class="grow"><span class="name">'+m.name+'</span><br><span class="sub">'+t(m.fee)+' • '+t("Plan: ")+t(m.plan)+'</span></span>'+(btn?'<button class="btn brand sm" data-pay="'+m.id+'">'+t("Fee भरा")+'</button>':'<button class="btn wa sm" data-toast="'+t("WhatsApp आठवण पाठवली: ")+m.name+t(" (Demo)")+'">'+t("आठवण")+'</button>')+'</div>';
+    return '<div class="item row"><span class="avatar '+m.cls+'">'+m.init+'</span><span class="grow"><span class="name">'+m.name+'</span><br><span class="sub">'+t(m.fee)+' • '+t("Plan: ")+t(m.plan)+'</span></span>'+(btn?'<button class="btn brand sm" data-pay="'+m.id+'">'+t("Fee भरा")+'</button>':'<button class="btn wa sm" data-toast="'+t("WhatsApp आठवण तयार आहे: ")+m.name+t(" (Demo)")+'">'+t("आठवण")+'</button>')+'</div>';
   }
   function enqRow(e){
     return '<div class="item row"><span class="avatar a3">'+e.name.split(" ").map(function(w){return w[0]}).join("").slice(0,2)+'</span><span class="grow"><span class="name">'+e.name+'</span><br><span class="sub">'+t(e["for"])+' • '+t(e.when)+'</span></span>'+(e.hot?'<span class="tag n">'+t("नवीन")+'</span>':'<span class="tag g">'+t("Follow-up")+'</span>')+'</div>';
