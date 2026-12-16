@@ -151,7 +151,7 @@
       <label><input type="radio" name="package" value="Growth — ₹999">Growth ₹999</label>
       <label><input type="radio" name="package" value="Pro — ₹1,999">Pro ₹1,999</label>
     </div>
-    <p class="err" id="e_package"></p>
+    <p style="font-size:14px;color:#475569;margin-top:8px" data-i18n="price_yearly_note">वार्षिक: Starter ₹4,990 · Growth ₹9,990 · Pro ₹19,990 — 2 महिने मोफत</p><p style="font-size:14px;color:#475569" data-i18n="price_gst_note">सर्व किंमतींवर GST 5% वेगळा लागेल.</p><p class="err" id="e_package"></p>
     <label class="flab" data-i18n="start_date">Demo / Setup सुरू करण्याची तारीख</label>
     <input type="text" id="start_date">
     <label class="consent" style="margin-top:16px"><input type="checkbox" id="consent"><span data-i18n="consent">वरील माहिती बरोबर आहे. Utsah Gym मध्ये माझं Gym Setup करण्यास मी सहमत आहे.</span></label>
@@ -186,7 +186,7 @@ const I18N = {
     s3:"Plans व Fees", plan:"Plan", plan_name:"Plan चे नाव", plan_months:"कालावधी (महिने)", plan_fee:"Fee ₹", plan_join:"Joining Fee ₹",
     s4:"Staff माहिती", staff:"Staff", staff_name:"नाव", staff_mobile:"Mobile", staff_role:"भूमिका (Trainer / Reception / इतर)",
     s5:"पैसे घेण्याची माहिती (Receipt वर दिसेल)", upi:"UPI ID", bank:"Bank चे नाव", account:"Account नंबर", ifsc:"IFSC Code", gstin:"GSTIN (असल्यास)",
-    s6:"Package व संमती", package:"निवडलेलं Package *", start_date:"Demo / Setup सुरू करण्याची तारीख", consent:"वरील माहिती बरोबर आहे. Utsah Gym मध्ये माझं Gym Setup करण्यास मी सहमत आहे.",
+    s6:"Package व संमती", package:"निवडलेलं Package *",price_yearly_note:"वार्षिक: Starter ₹4,990 · Growth ₹9,990 · Pro ₹19,990 — 2 महिने मोफत",price_gst_note:"सर्व किंमतींवर GST 5% वेगळा लागेल.", start_date:"Demo / Setup सुरू करण्याची तारीख", consent:"वरील माहिती बरोबर आहे. Utsah Gym मध्ये माझं Gym Setup करण्यास मी सहमत आहे.",
     steps_title:"पुढे काय होईल?", step1:"1. हा Form भरून WhatsApp वर पाठवा — 87660 42385", step2:"2. 24 तासांत Gym Setup करून Login तपशील पाठवू", step3:"3. Gym चे फोटो WhatsApp वर पाठवा — Website वर लावू",
     foot1:"रोहित महंत, Executive Sales Manager — 87660 42385", send:"WhatsApp वर पाठवा", copy:"Copy", copied:"तपशील Copy झाले — WhatsApp वर Paste करा.",
     e_req:"हे भरणे आवश्यक आहे.", e_mobile:"बरोबर 10 अंकी Mobile नंबर टाका.", e_email:"बरोबर Email टाका.", e_plans:"किमान एक Plan (नाव + Fee) भरा.", e_package:"एका Package वर निवड करा.", e_consent:"Setup साठी संमती आवश्यक आहे.",
@@ -197,7 +197,7 @@ const I18N = {
     s3:"Plans व Fees", plan:"Plan", plan_name:"Plan का नाम", plan_months:"अवधि (महीने)", plan_fee:"Fee ₹", plan_join:"Joining Fee ₹",
     s4:"Staff जानकारी", staff:"Staff", staff_name:"नाम", staff_mobile:"Mobile", staff_role:"भूमिका (Trainer / Reception / अन्य)",
     s5:"पैसे लेने की जानकारी (Receipt पर दिखेगी)", upi:"UPI ID", bank:"Bank का नाम", account:"Account नंबर", ifsc:"IFSC Code", gstin:"GSTIN (हो तो)",
-    s6:"Package व सहमति", package:"चुना हुआ Package *", start_date:"Demo / Setup शुरू करने की तारीख", consent:"उपरोक्त जानकारी सही है. Utsah Gym में मेरा Gym Setup करने के लिए मैं सहमत हूँ.",
+    s6:"Package व सहमति", package:"चुना हुआ Package *",price_yearly_note:"वार्षिक: Starter ₹4,990 · Growth ₹9,990 · Pro ₹19,990 — 2 महीने मुफ़्त",price_gst_note:"सभी कीमतों पर GST 5% अलग से लगेगा।", start_date:"Demo / Setup शुरू करने की तारीख", consent:"उपरोक्त जानकारी सही है. Utsah Gym में मेरा Gym Setup करने के लिए मैं सहमत हूँ.",
     steps_title:"आगे क्या होगा?", step1:"1. यह Form भरकर WhatsApp पर भेजें — 87660 42385", step2:"2. 24 घंटों में Gym Setup करके Login विवरण भेजेंगे", step3:"3. Gym की photos WhatsApp पर भेजें — Website पर लगाएँगे",
     foot1:"रोहित महंत, Executive Sales Manager — 87660 42385", send:"WhatsApp पर भेजें", copy:"Copy", copied:"विवरण Copy हो गया — WhatsApp पर Paste करें.",
     e_req:"यह भरना आवश्यक है.", e_mobile:"सही 10 अंकों का Mobile नंबर डालें.", e_email:"सही Email डालें.", e_plans:"कम से कम एक Plan (नाम + Fee) भरें.", e_package:"एक Package चुनें.", e_consent:"Setup के लिए सहमति आवश्यक है.",
@@ -208,7 +208,7 @@ const I18N = {
     s3:"Plans & Fees", plan:"Plan", plan_name:"Plan Name", plan_months:"Duration (Months)", plan_fee:"Fee ₹", plan_join:"Joining Fee ₹",
     s4:"Staff Details", staff:"Staff", staff_name:"Name", staff_mobile:"Mobile", staff_role:"Role (Trainer / Reception / Other)",
     s5:"Payment Details (shown on receipts)", upi:"UPI ID", bank:"Bank Name", account:"Account Number", ifsc:"IFSC Code", gstin:"GSTIN (if any)",
-    s6:"Package & Consent", package:"Selected Package *", start_date:"Demo / Setup Start Date", consent:"The above information is correct. I agree to set up my gym on Utsah Gym.",
+    s6:"Package & Consent", package:"Selected Package *",price_yearly_note:"Yearly: Starter ₹4,990 · Growth ₹9,990 · Pro ₹19,990 — 2 months free",price_gst_note:"GST 5% extra on all prices.", start_date:"Demo / Setup Start Date", consent:"The above information is correct. I agree to set up my gym on Utsah Gym.",
     steps_title:"What happens next?", step1:"1. Fill this form and send it on WhatsApp — 87660 42385", step2:"2. We set up your gym within 24 hours and send login details", step3:"3. Send gym photos on WhatsApp — we will put them on your website",
     foot1:"Rohit Mahant, Executive Sales Manager — 87660 42385", send:"Send on WhatsApp", copy:"Copy", copied:"Details copied — paste them on WhatsApp.",
     e_req:"This is required.", e_mobile:"Enter a valid 10-digit mobile number.", e_email:"Enter a valid email.", e_plans:"Fill at least one plan (name + fee).", e_package:"Please choose a package.", e_consent:"Consent is required for setup.",
@@ -233,7 +233,7 @@ function applyLang(l) {
   lang = l;
   document.documentElement.lang = l;
   document.querySelectorAll("[data-i18n]").forEach(el => { const k = el.getAttribute("data-i18n"); if (I18N[l][k]) el.textContent = I18N[l][k]; });
-  document.querySelectorAll(".langbar button").forEach(b => b.classList.toggle("on", b.getAttribute("data-lang") === l));
+  document.querySelectorAll(".langbar button").forEach(b => b.classList.toggle("on", b.getAttribute("data-lang") === l)); document.querySelectorAll(".err").forEach(e => { e.textContent = ""; e.style.display = "none"; });
   buildRows();
 }
 document.querySelectorAll(".langbar button").forEach(b => b.addEventListener("click", () => applyLang(b.getAttribute("data-lang"))));
